@@ -37,85 +37,90 @@ function Navbar({ sidebarOpen, setSidebarOpen }: { sidebarOpen: boolean; setSide
   const isLanding = location.pathname === '/'
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-line"
-      style={{ background: 'rgba(10, 10, 10, 0.78)', backdropFilter: 'saturate(140%) blur(14px)', WebkitBackdropFilter: 'saturate(140%) blur(14px)' }}>
-      <div className="w-full max-w-[1400px] mx-auto px-4 md:px-8 flex items-center justify-between h-16">
-        {/* Brand */}
-        <div className="flex items-center gap-3">
-          {!isLanding && (
-            <button
-              onClick={() => setSidebarOpen(!sidebarOpen)}
-              className="btn btn-ghost md:hidden p-1.5 h-8 w-8"
-            >
-              {sidebarOpen ? <X size={16} /> : <Menu size={16} />}
-            </button>
-          )}
-          <Link to="/" className="flex items-center gap-2.5 group">
-            {/* Minimalist Forge Monogram */}
-            <div className="w-7 h-7 rounded-md bg-surface-2 border border-line flex items-center justify-center group-hover:border-line-strong transition-colors">
-              <Zap size={14} className="text-cyan-primary" />
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="font-display font-bold text-lg tracking-tight text-ink">
-                AckForge
-              </span>
-              <span className="mono text-xs text-muted font-normal">
-                kavach
-              </span>
-            </div>
-          </Link>
-        </div>
-
-        {/* Center Nav */}
-        {isLanding ? (
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-muted">
-            <a href="#simulator" className="hover:text-ink transition-colors">
-              PoC-1 Collision
-            </a>
-            <a href="#ledger-section" className="hover:text-ink transition-colors">
-              Effect Ledger
-            </a>
-            <a href="#pipeline" className="hover:text-ink transition-colors">
-              Architecture
-            </a>
-            <NavLink to="/graph" className="hover:text-ink transition-colors">
-              Interaction Graph
-            </NavLink>
-          </nav>
-        ) : (
-          <nav className="hidden md:flex items-center gap-1">
-            <Link to="/" className="btn btn-ghost btn-sm text-xs mono text-muted hover:text-ink mr-2">
-              <ArrowLeft size={12} />
-              <span>Landing</span>
-            </Link>
-            {consoleNavItems.map(({ path, label, icon: Icon }) => (
-              <NavLink key={path} to={path} end={path === '/dashboard'}
-                className={({ isActive }) =>
-                  `pill text-xs font-semibold ${isActive ? 'active' : ''}`
-                }>
-                <Icon size={13} />
-                <span>{label}</span>
-              </NavLink>
-            ))}
-          </nav>
+    <header className="topbar">
+      {/* Brand */}
+      <div className="flex items-center gap-3">
+        {!isLanding && (
+          <button
+            onClick={() => setSidebarOpen(!sidebarOpen)}
+            className="btn btn-ghost lg:hidden p-1.5 h-8 w-8"
+            aria-label="Toggle Navigation"
+          >
+            {sidebarOpen ? <X size={16} /> : <Menu size={16} />}
+          </button>
         )}
+        <Link to="/" className="logo">
+          <div className="w-8 h-8 rounded-lg bg-surface-2 border border-line flex items-center justify-center">
+            <Zap size={16} className="text-cyan-primary" />
+          </div>
+          <div className="flex items-baseline gap-2">
+            <span className="font-display font-bold text-lg text-ink tracking-tight">
+              AckForge
+            </span>
+            <span className="mono text-xs text-muted font-normal">
+              kavach
+            </span>
+          </div>
+        </Link>
+      </div>
 
-        {/* Right Action */}
-        <div className="flex items-center gap-3">
-          {isLanding ? (
-            <Link to="/dashboard">
-              <button className="btn btn-solid text-xs h-9 px-4 font-bold flex items-center gap-2">
-                <span>Console</span>
-                <ArrowRight size={13} />
-              </button>
-            </Link>
-          ) : (
-            <div className="flex items-center gap-2 text-xs mono text-muted">
+      {/* Center Navigation with Generous Spacing */}
+      {isLanding ? (
+        <nav className="nav hidden lg:flex">
+          <a href="#simulator" className="navlink">
+            PoC-1 Collision
+          </a>
+          <a href="#ledger-section" className="navlink">
+            Effect Ledger
+          </a>
+          <a href="#pipeline" className="navlink">
+            Architecture
+          </a>
+          <NavLink to="/graph" className="navlink">
+            Interaction Graph
+          </NavLink>
+        </nav>
+      ) : (
+        <nav className="nav hidden lg:flex">
+          <Link to="/" className="navlink text-muted hover:text-ink mr-2">
+            <ArrowLeft size={13} />
+            <span>Landing</span>
+          </Link>
+          <div className="w-px h-5 bg-line mx-1" />
+          {consoleNavItems.map(({ path, label, icon: Icon }) => (
+            <NavLink
+              key={path}
+              to={path}
+              end={path === '/dashboard'}
+              className={({ isActive }) => `navlink ${isActive ? 'active' : ''}`}
+            >
+              <Icon size={14} className="flex-shrink-0" />
+              <span>{label}</span>
+            </NavLink>
+          ))}
+        </nav>
+      )}
+
+      {/* Right Action Cluster */}
+      <div className="topbar-right">
+        {isLanding ? (
+          <Link to="/dashboard">
+            <button className="top-pill">
+              <span>Launch Console</span>
+              <ArrowRight size={13} />
+            </button>
+          </Link>
+        ) : (
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-2 border border-line mono text-xs text-muted">
               <span className="live-dot" />
-              <span className="hidden sm:inline">Engine Standby</span>
+              <span className="hidden sm:inline">Engine Active</span>
             </div>
-          )}
-        </div>
+            <div className="w-8 h-8 rounded-full bg-surface-2 border border-line flex items-center justify-center mono text-xs font-bold text-ink">
+              AF
+            </div>
+          </div>
+        )}
       </div>
     </header>
   )
@@ -125,12 +130,12 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
     <>
       {open && (
-        <div className="fixed inset-0 z-30 bg-black/80 md:hidden backdrop-blur-sm" onClick={onClose} />
+        <div className="fixed inset-0 z-30 bg-black/80 lg:hidden backdrop-blur-sm" onClick={onClose} />
       )}
       <aside className={`fixed left-0 top-16 h-[calc(100vh-64px)] z-40 w-64 border-r border-line transition-transform duration-200
-        md:hidden ${open ? 'translate-x-0' : '-translate-x-full'}`}
+        lg:hidden ${open ? 'translate-x-0' : '-translate-x-full'}`}
         style={{ background: 'var(--surface)' }}>
-        <nav className="p-4 space-y-1.5">
+        <nav className="p-4 space-y-2">
           <Link to="/" onClick={onClose} className="flex items-center gap-2 px-3 py-2.5 rounded-lg text-xs mono text-cyan-primary bg-surface-2 mb-3">
             <ArrowLeft size={13} />
             <span>← Back to Story / Landing</span>
@@ -138,13 +143,13 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
           {consoleNavItems.map(({ path, label, icon: Icon }) => (
             <NavLink key={path} to={path} end={path === '/dashboard'} onClick={onClose}
               className={({ isActive }) =>
-                `flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
+                `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
                   isActive
-                    ? 'bg-surface-2 text-ink border border-line-strong'
-                    : 'text-muted hover:text-ink'
+                    ? 'bg-cyan-soft text-cyan border border-cyan/30 font-semibold'
+                    : 'text-muted hover:text-ink hover:bg-surface-2'
                 }`
               }>
-              <Icon size={15} />
+              <Icon size={16} />
               <span>{label}</span>
             </NavLink>
           ))}
@@ -172,7 +177,7 @@ function AppContent() {
         <Navbar sidebarOpen={sidebarOpen} setSidebarOpen={setSidebarOpen} />
         {!isLanding && <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />}
 
-        <main className={`flex-1 w-full mx-auto ${isLanding ? 'max-w-[1400px] px-4 md:px-8' : 'max-w-[1400px] px-4 md:px-8 py-6'}`}>
+        <main className={`flex-1 w-full mx-auto ${isLanding ? 'max-w-[1400px] px-4 md:px-8' : 'max-w-[1600px] px-4 md:px-8 py-6'}`}>
           <AnimatePresence mode="wait">
             <motion.div
               key={location.pathname}
