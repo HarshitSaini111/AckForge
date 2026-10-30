@@ -1,238 +1,307 @@
 import { useState } from 'react'
-import { motion } from 'framer-motion'
-import { CheckCircle, AlertCircle, ChevronRight, Code, Shield, Eye } from 'lucide-react'
+import { motion, AnimatePresence } from 'framer-motion'
+import { 
+  CheckCircle2, AlertCircle, ChevronRight, Code, 
+  ShieldCheck, Eye, Copy, ExternalLink, Zap 
+} from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
+import { useToast } from '../context/ToastContext'
 
-const TOOLS = [
+interface ToolContract {
+  id: string
+  name: string
+  description: string
+  reads: string[]
+  writes: string[]
+  preconditions: string[]
+  postconditions: string[]
+  input_schema: Record<string, any>
+  source: 'llm' | 'developer' | 'instrumented'
+  confidence: number
+}
+
+const INITIAL_TOOLS: ToolContract[] = [
   {
-    id: '1', name: 'check_inventory', description: 'Check current stock levels for a product.',
+    id: '1', name: 'check_inventory', description: 'Query current stock levels and warehouse allocations for a specific SKU.',
     reads: ['inventory.stock', 'inventory.available'], writes: [],
     preconditions: ['product_exists'], postconditions: ['returns_current_stock'],
     input_schema: { type: 'object', properties: { product_id: { type: 'string' } }, required: ['product_id'] },
-    source: 'llm' as const, confidence: 0.82,
+    source: 'developer', confidence: 1.0,
   },
   {
-    id: '2', name: 'reserve_stock', description: 'Reserve stock units for a pending order.',
-    reads: ['inventory.available'], writes: ['inventory.reservations'],
+    id: '2', name: 'reserve_stock', description: 'Temporarily reserve physical stock units for an active order pipeline.',
+    reads: ['inventory.available'], writes: ['inventory.reservations', 'inventory.available'],
     preconditions: ['product_exists', 'available_stock >= requested_quantity'], postconditions: ['reservation_created', 'available_stock_reduced'],
     input_schema: { type: 'object', properties: { product_id: { type: 'string' }, quantity: { type: 'integer', minimum: 1 }, reservation_id: { type: 'string' } }, required: ['product_id', 'quantity', 'reservation_id'] },
-    source: 'llm' as const, confidence: 0.91,
+    source: 'llm', confidence: 0.91,
   },
   {
-    id: '3', name: 'transfer_stock', description: 'Transfer stock units to another warehouse.',
+    id: '3', name: 'transfer_stock', description: 'Transfer physical inventory between warehouse depots.',
     reads: ['inventory.available', 'inventory.warehouse'], writes: ['inventory.stock', 'inventory.warehouse'],
     preconditions: ['product_exists', 'available_stock >= transfer_quantity'], postconditions: ['stock_transferred', 'available_reduced'],
     input_schema: { type: 'object', properties: { product_id: { type: 'string' }, quantity: { type: 'integer' }, destination_warehouse: { type: 'string' } }, required: ['product_id', 'quantity', 'destination_warehouse'] },
-    source: 'developer' as const, confidence: 1.0,
+    source: 'developer', confidence: 1.0,
   },
   {
-    id: '4', name: 'cancel_reservation', description: 'Cancel and release an existing reservation.',
-    reads: ['inventory.reservations'], writes: ['inventory.reservations'],
+    id: '4', name: 'cancel_reservation', description: 'Cancel an existing reservation hold and release held inventory.',
+    reads: ['inventory.reservations'], writes: ['inventory.reservations', 'inventory.available'],
     preconditions: ['reservation_exists', 'reservation_is_active'], postconditions: ['reservation_cancelled', 'stock_released'],
     input_schema: { type: 'object', properties: { reservation_id: { type: 'string' } }, required: ['reservation_id'] },
-    source: 'llm' as const, confidence: 0.78,
+    source: 'llm', confidence: 0.78,
   },
   {
-    id: '5', name: 'fulfil_order', description: 'Fulfil an order consuming its reservation.',
+    id: '5', name: 'fulfil_order', description: 'Fulfil order items using reserved stock and dispatch tracking.',
     reads: ['inventory.reservations', 'order.status'], writes: ['inventory.stock', 'order.status'],
     preconditions: ['order_exists', 'reservation_active'], postconditions: ['order_fulfilled', 'reservation_consumed'],
     input_schema: { type: 'object', properties: { order_id: { type: 'string' }, reservation_id: { type: 'string' } }, required: ['order_id', 'reservation_id'] },
-    source: 'llm' as const, confidence: 0.74,
+    source: 'llm', confidence: 0.74,
   },
   {
-    id: '6', name: 'get_order_status', description: 'Retrieve current status of an order.',
+    id: '6', name: 'get_order_status', description: 'Retrieve shipment fulfillment status and tracking numbers.',
     reads: ['order.status'], writes: [],
     preconditions: ['order_exists'], postconditions: ['returns_order_status'],
     input_schema: { type: 'object', properties: { order_id: { type: 'string' } }, required: ['order_id'] },
-    source: 'llm' as const, confidence: 0.88,
+    source: 'developer', confidence: 1.0,
   },
 ]
 
-const SOURCE_STYLES = {
-  llm: { label: 'LLM INFERRED', bg: 'rgba(245,158,11,0.1)', border: 'rgba(245,158,11,0.3)', text: '#F59E0B' },
-  developer: { label: 'DEV REVIEWED', bg: 'rgba(16,185,129,0.1)', border: 'rgba(16,185,129,0.3)', text: '#10B981' },
-  instrumented: { label: 'INSTRUMENTED', bg: 'rgba(0,240,255,0.1)', border: 'rgba(0,240,255,0.3)', text: '#00F0FF' },
-}
-
 export default function ToolExplorer() {
-  const [selected, setSelected] = useState(TOOLS[0])
-  const [reviewing, setReviewing] = useState(false)
+  const { toast } = useToast()
+  const navigate = useNavigate()
+  const [tools, setTools] = useState<ToolContract[]>(INITIAL_TOOLS)
+  const [selectedId, setSelectedId] = useState<string>('2') // Default to reserve_stock
+  const [isEditing, setIsEditing] = useState<boolean>(false)
+
+  const selected = tools.find(t => t.id === selectedId) || tools[0]
+
+  const handleApproveContract = () => {
+    setTools(prev => prev.map(t => {
+      if (t.id === selected.id) {
+        return { ...t, source: 'developer', confidence: 1.0 }
+      }
+      return t
+    }))
+    setIsEditing(false)
+    toast(
+      `Contract Confirmed: ${selected.name}`,
+      'success',
+      'Tagged source="developer" with 1.0 confidence score'
+    )
+  }
+
+  const handleCopySchema = () => {
+    navigator.clipboard.writeText(JSON.stringify(selected.input_schema, null, 2))
+    toast('Input Schema Copied', 'info', 'JSON schema ready to paste')
+  }
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h1 className="font-display font-bold text-2xl text-text-primary">Tool Explorer</h1>
-        <p className="text-text-secondary text-sm mt-1">Review discovered tools and their inferred contracts.</p>
+    <div className="space-y-8">
+      {/* Page Header (Kavach OS style) */}
+      <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-line">
+        <div>
+          <div className="kicker">
+            <span>Contract Inference</span>
+          </div>
+          <h1 className="page-title">
+            Tool <em>Contract Explorer</em>
+          </h1>
+          <p className="page-sub text-xs sm:text-sm">
+            Inspect discovered tool schemas, AI-inferred read/write footprints, and developer review status.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => navigate('/graph')}
+            className="btn btn-ghost text-xs"
+          >
+            <ExternalLink size={13} />
+            <span>View in Topology Graph</span>
+          </button>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 h-[calc(100vh-200px)] min-h-[600px]">
-        {/* Tool List */}
-        <div className="lg:col-span-3 glass-card overflow-y-auto">
-          <div className="p-3 border-b border-border-subtle">
-            <span className="font-mono text-[10px] font-semibold text-text-muted uppercase tracking-widest">Discovered Tools</span>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 min-h-[580px]">
+        {/* Tool Sidebar (4 cols) */}
+        <div className="lg:col-span-4 panel p-3 space-y-2">
+          <div className="px-3 py-2 border-b border-line flex items-center justify-between">
+            <span className="mono text-[10px] font-bold text-muted uppercase tracking-wider">
+              Discovered Tools ({tools.length})
+            </span>
           </div>
-          <div className="p-2 space-y-1">
-            {TOOLS.map(tool => {
-              const src = SOURCE_STYLES[tool.source]
+
+          <div className="space-y-1">
+            {tools.map(tool => {
+              const active = selected.id === tool.id
+              const isDev = tool.source === 'developer'
               return (
-                <button key={tool.id} onClick={() => setSelected(tool)}
-                  className={`w-full text-left p-3 rounded-lg transition-all flex items-center justify-between group ${
-                    selected.id === tool.id
-                      ? 'bg-cyan-primary/10 border border-cyan-primary/30'
-                      : 'hover:bg-surface-high border border-transparent'
-                  }`}>
-                  <div>
-                    <div className="font-mono text-xs font-semibold text-text-primary">{tool.name}</div>
-                    <div className="font-mono text-[9px] mt-0.5 px-1.5 py-0.5 rounded inline-block"
-                      style={{ background: src.bg, border: `1px solid ${src.border}`, color: src.text }}>
-                      {src.label}
+                <div
+                  key={tool.id}
+                  onClick={() => setSelectedId(tool.id)}
+                  className={`p-3 rounded-lg cursor-pointer transition-all flex items-center justify-between border ${
+                    active 
+                      ? 'bg-surface-2 border-line-strong text-ink' 
+                      : 'hover:bg-surface-2/50 border-transparent text-muted'
+                  }`}
+                >
+                  <div className="min-w-0 pr-2">
+                    <div className="mono text-xs font-bold text-ink">
+                      {tool.name}()
+                    </div>
+                    <div className="flex items-center gap-2 mt-1">
+                      <span className={`chip ${isDev ? 'chip-allow' : 'chip-human'} text-[9px] py-0 px-1.5`}>
+                        {isDev ? 'DEV VERIFIED' : 'LLM INFERRED'}
+                      </span>
+                      <span className="mono text-[10px] text-muted">
+                        {(tool.confidence * 100).toFixed(0)}%
+                      </span>
                     </div>
                   </div>
-                  <ChevronRight size={13} className={`text-text-muted ${selected.id === tool.id ? 'text-cyan-primary' : ''}`} />
-                </button>
+                  <ChevronRight size={13} className={active ? 'text-ink' : 'text-muted-2'} />
+                </div>
               )
             })}
           </div>
         </div>
 
-        {/* Tool Detail */}
-        <motion.div key={selected.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }}
-          className="lg:col-span-9 glass-card p-6 overflow-y-auto space-y-5">
+        {/* Contract Details (8 cols) */}
+        <div className="lg:col-span-8 panel space-y-5">
           {/* Header */}
-          <div className="flex items-start justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-line">
             <div>
-              <h2 className="font-mono font-bold text-xl text-cyan-primary">{selected.name}</h2>
-              <p className="text-text-secondary text-sm mt-1">{selected.description}</p>
+              <div className="flex items-center gap-2">
+                <span className="mono text-base font-bold text-ink">{selected.name}()</span>
+                <span className={`chip ${selected.source === 'developer' ? 'chip-allow' : 'chip-human'}`}>
+                  {selected.source === 'developer' ? 'Developer Confirmed' : 'LLM Hypothesis'}
+                </span>
+              </div>
+              <p className="text-xs text-muted mt-1 leading-relaxed">{selected.description}</p>
             </div>
+
             <div className="flex items-center gap-2">
-              <span className="font-mono text-[10px] font-semibold px-2 py-1 rounded"
-                style={{
-                  background: SOURCE_STYLES[selected.source].bg,
-                  border: `1px solid ${SOURCE_STYLES[selected.source].border}`,
-                  color: SOURCE_STYLES[selected.source].text,
-                }}>
-                {SOURCE_STYLES[selected.source].label}
-              </span>
-              <button onClick={() => setReviewing(!reviewing)} className="btn-secondary py-1.5 px-3 text-xs">
-                <Eye size={12} />
-                {reviewing ? 'Close Review' : 'Review'}
+              <button
+                onClick={handleCopySchema}
+                className="btn btn-ghost h-8 px-2.5 text-xs"
+                title="Copy Input Schema"
+              >
+                <Copy size={13} />
+                <span>Copy Schema</span>
               </button>
+              {selected.source !== 'developer' && (
+                <button
+                  onClick={handleApproveContract}
+                  className="btn btn-solid h-8 px-3 text-xs"
+                >
+                  <ShieldCheck size={14} className="text-[#5cc98b]" />
+                  <span>Approve Contract</span>
+                </button>
+              )}
             </div>
           </div>
 
-          {/* Confidence */}
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="font-mono text-[10px] text-text-muted uppercase tracking-widest">Contract Confidence</span>
-              <span className="font-mono text-xs font-semibold" style={{ color: selected.confidence > 0.85 ? '#10B981' : selected.confidence > 0.7 ? '#F59E0B' : '#EF4444' }}>
-                {(selected.confidence * 100).toFixed(0)}%
+          {/* Confidence Metric */}
+          <div className="p-3.5 rounded-xl bg-surface-2 border border-line space-y-2">
+            <div className="flex items-center justify-between text-xs mono">
+              <span className="text-muted uppercase">Confidence Assessment</span>
+              <span className={`font-bold ${selected.confidence >= 0.9 ? 'text-[#5cc98b]' : 'text-[#e5a84b]'}`}>
+                {(selected.confidence * 100).toFixed(0)}% Authoritative Trust
               </span>
             </div>
-            <div className="w-full h-1.5 rounded-full bg-surface-high overflow-hidden">
-              <motion.div className="h-full rounded-full"
-                initial={{ width: 0 }}
-                animate={{ width: `${selected.confidence * 100}%` }}
-                transition={{ duration: 0.6, ease: 'easeOut' }}
-                style={{ background: selected.confidence > 0.85 ? 'linear-gradient(90deg, #10B981, #00F0FF)' : 'linear-gradient(90deg, #F59E0B, #EF4444)' }}
+            <div className="w-full h-1.5 rounded-full bg-surface overflow-hidden">
+              <div 
+                className="h-full rounded-full transition-all duration-500"
+                style={{ 
+                  width: `${selected.confidence * 100}%`,
+                  background: selected.confidence >= 0.9 ? '#5cc98b' : '#e5a84b'
+                }}
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {/* Reads / Writes */}
-            <div className="space-y-4">
-              <div>
-                <span className="font-mono text-[10px] font-semibold text-text-muted uppercase tracking-widest block mb-2">📖 Reads</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {selected.reads.length > 0
-                    ? selected.reads.map(r => (
-                        <span key={r} className="font-mono text-xs px-2 py-0.5 rounded bg-cobalt/10 border border-cobalt/30 text-cobalt">{r}</span>
-                      ))
-                    : <span className="text-xs text-text-muted italic">No reads</span>
-                  }
-                </div>
-              </div>
-              <div>
-                <span className="font-mono text-[10px] font-semibold text-text-muted uppercase tracking-widest block mb-2">✏️ Writes</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {selected.writes.length > 0
-                    ? selected.writes.map(w => (
-                        <span key={w} className="font-mono text-xs px-2 py-0.5 rounded bg-amber-signal/10 border border-amber-signal/30 text-amber-signal">{w}</span>
-                      ))
-                    : <span className="text-xs text-text-muted italic">No writes (read-only)</span>
-                  }
-                </div>
+          {/* Reads & Writes */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="p-4 rounded-xl bg-surface-2 border border-line space-y-2">
+              <span className="mono text-xs font-bold text-[#00f0ff] uppercase block">
+                Resource Reads ({selected.reads.length})
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {selected.reads.length > 0 ? (
+                  selected.reads.map(r => (
+                    <span key={r} className="mono text-xs px-2 py-0.5 rounded bg-surface border border-line text-ink">
+                      {r}
+                    </span>
+                  ))
+                ) : (
+                  <span className="text-xs text-muted italic">No state reads</span>
+                )}
               </div>
             </div>
 
-            {/* Pre/Post conditions */}
-            <div className="space-y-4">
-              <div>
-                <span className="font-mono text-[10px] font-semibold text-text-muted uppercase tracking-widest block mb-2">✅ Preconditions</span>
-                <div className="space-y-1">
-                  {selected.preconditions.map(p => (
-                    <div key={p} className="flex items-center gap-2">
-                      <CheckCircle size={11} className="text-emerald-signal flex-shrink-0" />
-                      <span className="font-mono text-xs text-text-secondary">{p}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <span className="font-mono text-[10px] font-semibold text-text-muted uppercase tracking-widest block mb-2">🎯 Postconditions</span>
-                <div className="space-y-1">
-                  {selected.postconditions.map(p => (
-                    <div key={p} className="flex items-center gap-2">
-                      <Shield size={11} className="text-violet-primary flex-shrink-0" />
-                      <span className="font-mono text-xs text-text-secondary">{p}</span>
-                    </div>
-                  ))}
-                </div>
+            <div className="p-4 rounded-xl bg-surface-2 border border-line space-y-2">
+              <span className="mono text-xs font-bold text-[#e5a84b] uppercase block">
+                Resource Mutations ({selected.writes.length})
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {selected.writes.length > 0 ? (
+                  selected.writes.map(w => (
+                    <span key={w} className="mono text-xs px-2 py-0.5 rounded bg-surface border border-line text-ink">
+                      {w}
+                    </span>
+                  ))
+                ) : (
+                  <span className="text-xs text-muted italic">Read-only (no state side effects)</span>
+                )}
               </div>
             </div>
           </div>
 
-          {/* Input Schema */}
-          <div>
-            <div className="flex items-center gap-2 mb-2">
-              <Code size={13} className="text-text-muted" />
-              <span className="font-mono text-[10px] font-semibold text-text-muted uppercase tracking-widest">Input Schema</span>
+          {/* Preconditions & Postconditions */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="p-4 rounded-xl bg-surface-2 border border-line space-y-2">
+              <span className="mono text-xs font-bold text-muted uppercase block">
+                Preconditions
+              </span>
+              <ul className="space-y-1.5">
+                {selected.preconditions.map(p => (
+                  <li key={p} className="flex items-center gap-2 text-xs mono text-ink">
+                    <CheckCircle2 size={13} className="text-[#5cc98b] flex-shrink-0" />
+                    <span>{p}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
-            <pre className="rounded-lg border border-border-subtle bg-surface-low p-4 font-mono text-xs text-text-secondary overflow-x-auto">
+
+            <div className="p-4 rounded-xl bg-surface-2 border border-line space-y-2">
+              <span className="mono text-xs font-bold text-muted uppercase block">
+                Postconditions
+              </span>
+              <ul className="space-y-1.5">
+                {selected.postconditions.map(p => (
+                  <li key={p} className="flex items-center gap-2 text-xs mono text-ink">
+                    <CheckCircle2 size={13} className="text-[#00f0ff] flex-shrink-0" />
+                    <span>{p}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+
+          {/* Input Schema Display */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="mono text-xs font-bold text-muted uppercase">JSON Schema</span>
+              <button 
+                onClick={handleCopySchema} 
+                className="text-xs mono text-muted hover:text-ink transition-colors"
+              >
+                Copy
+              </button>
+            </div>
+            <pre className="p-3.5 rounded-xl bg-surface-2 border border-line mono text-xs text-muted overflow-x-auto">
               {JSON.stringify(selected.input_schema, null, 2)}
             </pre>
           </div>
-
-          {/* Review warning */}
-          {selected.source === 'llm' && (
-            <div className="flex items-start gap-3 p-3 rounded-lg border border-amber-signal/30 bg-amber-signal/5">
-              <AlertCircle size={14} className="text-amber-signal flex-shrink-0 mt-0.5" />
-              <div>
-                <p className="font-mono text-xs font-semibold text-amber-signal">LLM-Inferred Contract</p>
-                <p className="text-xs text-text-muted mt-0.5">This contract was inferred by AI and is a hypothesis. Review and approve before trusting for verification.</p>
-              </div>
-            </div>
-          )}
-
-          {/* Review form */}
-          {reviewing && (
-            <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }}
-              className="p-4 rounded-lg border border-cyan-primary/20 bg-cyan-primary/5 space-y-3">
-              <h3 className="font-mono text-xs font-semibold text-cyan-primary">Developer Review</h3>
-              <div>
-                <label className="font-mono text-[10px] text-text-muted uppercase block mb-1">Add/Edit Reads (comma-separated)</label>
-                <input className="cyber-input" defaultValue={selected.reads.join(', ')} />
-              </div>
-              <div>
-                <label className="font-mono text-[10px] text-text-muted uppercase block mb-1">Add/Edit Writes (comma-separated)</label>
-                <input className="cyber-input" defaultValue={selected.writes.join(', ')} />
-              </div>
-              <button className="btn-primary text-xs py-1.5">
-                <CheckCircle size={12} />
-                Mark as Developer Reviewed
-              </button>
-            </motion.div>
-          )}
-        </motion.div>
+        </div>
       </div>
     </div>
   )

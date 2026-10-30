@@ -9,12 +9,12 @@ export default function RaceSimulatorWidget() {
   const runSimulation = () => {
     setRunning(true)
     setStep(1)
-    setTimeout(() => setStep(2), 1200)
-    setTimeout(() => setStep(3), 2600)
+    setTimeout(() => setStep(2), 1000)
+    setTimeout(() => setStep(3), 2200)
     setTimeout(() => {
       setStep(4)
       setRunning(false)
-    }, 4000)
+    }, 3400)
   }
 
   const resetSimulation = () => {
@@ -23,25 +23,21 @@ export default function RaceSimulatorWidget() {
   }
 
   return (
-    <div className="glass-card p-6 md:p-8 relative overflow-hidden border border-border-subtle/80 shadow-[0_25px_60px_rgba(0,0,0,0.7)]">
-      {/* Background glow accent */}
-      <div className="absolute -top-24 -right-24 w-80 h-80 rounded-full bg-cyan-primary/10 blur-[90px] pointer-events-none" />
-      <div className="absolute -bottom-24 -left-24 w-80 h-80 rounded-full bg-violet-primary/10 blur-[90px] pointer-events-none" />
-
+    <div className="panel p-6 md:p-8 relative overflow-hidden border-line-strong shadow-2xl">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 mb-6 pb-4 border-b border-white/5">
+      <div className="flex flex-wrap items-center justify-between gap-4 mb-6 pb-4 border-b border-line">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-cyan-primary/10 border border-cyan-primary/30 flex items-center justify-center shadow-[0_0_20px_rgba(0,240,255,0.25)]">
-            <GitMerge className="text-cyan-primary" size={20} />
+          <div className="w-10 h-10 rounded-xl bg-surface-2 border border-line flex items-center justify-center text-[#00f0ff]">
+            <GitMerge size={20} />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h3 className="font-display font-bold text-lg text-text-primary">Interactive Race Condition Simulator</h3>
-              <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-cyan-primary/10 border border-cyan-primary/30 text-cyan-primary">
-                CANONICAL PoC-1
+              <h3 className="mono font-bold text-base text-ink">Interactive Race Collision Visualizer</h3>
+              <span className="chip chip-cyan text-[10px]">
+                PoC-1 SCENARIO C
               </span>
             </div>
-            <p className="text-text-muted text-xs">Watch why individually passing tools fail catastrophically under concurrency</p>
+            <p className="text-muted text-xs">Observe why tools passing isolation tests corrupt database state when executed concurrently</p>
           </div>
         </div>
 
@@ -50,23 +46,23 @@ export default function RaceSimulatorWidget() {
             <button
               onClick={resetSimulation}
               disabled={running}
-              className="btn-secondary py-2 px-3 text-xs"
+              className="btn btn-ghost py-2 px-3 text-xs"
             >
               <RotateCcw size={13} />
-              Reset State
+              <span>Reset State</span>
             </button>
           )}
           <button
             onClick={runSimulation}
             disabled={running}
-            className="btn-primary py-2 px-4 text-xs font-bold"
+            className="btn btn-solid py-2 px-4 text-xs font-bold"
           >
             {running ? (
               <>Simulating Collision...</>
             ) : (
               <>
                 <Play size={13} />
-                Simulate Concurrent Execution
+                <span>Simulate Concurrent Execution</span>
               </>
             )}
           </button>
@@ -76,145 +72,144 @@ export default function RaceSimulatorWidget() {
       {/* Visualization Canvas */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-5 mb-6">
         {/* Agent A: reserve_stock(7) */}
-        <div className="md:col-span-4 rounded-xl bg-surface-low/80 border border-white/5 p-4 relative transition-all">
+        <div className="md:col-span-4 rounded-xl bg-surface-2 border border-line p-4 relative transition-all">
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full dot-cyan animate-pulse-glow" />
-              <span className="font-mono text-xs font-bold text-cyan-primary">Agent Alpha</span>
+              <span className="live-dot" />
+              <span className="mono text-xs font-bold text-[#00f0ff]">Agent Alpha</span>
             </div>
-            <span className="font-mono text-[10px] text-text-muted">Thread #1</span>
+            <span className="mono text-[10px] text-muted">Thread #1</span>
           </div>
-          <div className="font-mono text-xs px-2.5 py-1.5 rounded-lg bg-surface-high/60 border border-border-subtle text-text-primary mb-3">
-            reserve_stock(qty: 7)
+          <div className="mono text-xs px-2.5 py-1.5 rounded-lg bg-surface border border-line text-ink mb-3 font-semibold">
+            reserve_stock(quantity: 7)
           </div>
 
-          <div className="space-y-1.5 text-[11px] font-mono">
-            <div className={`flex items-center justify-between ${step >= 1 ? 'text-cyan-primary' : 'text-text-muted'}`}>
-              <span>1. Read stock</span>
+          <div className="space-y-1.5 text-[11px] mono">
+            <div className={`flex items-center justify-between ${step >= 1 ? 'text-[#00f0ff]' : 'text-muted'}`}>
+              <span>1. Read available_stock</span>
               <span>{step >= 1 ? '10 available' : 'idle'}</span>
             </div>
-            <div className={`flex items-center justify-between ${step >= 2 ? 'text-emerald-signal' : 'text-text-muted'}`}>
+            <div className={`flex items-center justify-between ${step >= 2 ? 'text-[#5cc98b]' : 'text-muted'}`}>
               <span>2. Check: 10 &gt;= 7</span>
               <span>{step >= 2 ? 'PASSED ✓' : 'waiting'}</span>
             </div>
-            <div className={`flex items-center justify-between ${step >= 2 ? 'text-cyan-primary' : 'text-text-muted'}`}>
-              <span>3. Commit reserve</span>
-              <span>{step >= 2 ? '+7 reserved' : 'idle'}</span>
+            <div className={`flex items-center justify-between ${step >= 2 ? 'text-[#00f0ff]' : 'text-muted'}`}>
+              <span>3. Write: reserve=7, avail=3</span>
+              <span>{step >= 2 ? 'COMMITTED' : 'waiting'}</span>
             </div>
           </div>
         </div>
 
-        {/* Central Database Core */}
-        <div className="md:col-span-4 rounded-xl bg-surface-high/40 border border-white/10 p-4 text-center relative flex flex-col justify-between overflow-hidden">
-          <div className="flex items-center justify-center gap-2 mb-2">
-            <Database size={15} className="text-violet-primary" />
-            <span className="font-mono text-xs font-bold text-text-primary uppercase tracking-wider">PostgreSQL Sandbox State</span>
+        {/* Central Database Snapshot */}
+        <div className="md:col-span-4 rounded-xl bg-surface-2 border border-line p-4 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center gap-1.5">
+                <Database size={14} className="text-[#5cc98b]" />
+                <span className="mono text-xs font-bold text-ink">PostgreSQL State</span>
+              </div>
+              <span className="mono text-[10px] text-muted">table: inventory</span>
+            </div>
+
+            <div className="space-y-2 mt-3 mono text-xs">
+              <div className="flex justify-between p-2 rounded bg-surface border border-line">
+                <span className="text-muted">Total Stock:</span>
+                <span className="text-ink font-bold">10 Units</span>
+              </div>
+              <div className="flex justify-between p-2 rounded bg-surface border border-line">
+                <span className="text-muted">Reserved:</span>
+                <span className={`font-bold ${step >= 2 ? 'text-[#e5a84b]' : 'text-muted'}`}>
+                  {step >= 2 ? '7 Units' : '0 Units'}
+                </span>
+              </div>
+              <div className="flex justify-between p-2 rounded bg-surface border border-line">
+                <span className="text-muted">Transferred:</span>
+                <span className={`font-bold ${step >= 3 ? 'text-[#e5a84b]' : 'text-muted'}`}>
+                  {step >= 3 ? '5 Units' : '0 Units'}
+                </span>
+              </div>
+              <div className="flex justify-between p-2 rounded bg-surface border border-line">
+                <span className="text-muted">Available:</span>
+                <span className={`font-bold ${
+                  step === 0 ? 'text-ink' :
+                  step < 4 ? 'text-[#e5a84b]' : 'text-[#ff6b6b]'
+                }`}>
+                  {step === 0 ? '10 Units' :
+                   step === 1 ? '10 Units (Stale)' :
+                   step === 2 ? '3 Units' :
+                   step === 3 ? '-2 Units (CORRUPTED)' : '-2 Units'}
+                </span>
+              </div>
+            </div>
           </div>
 
-          <div className="my-2 p-3 rounded-lg bg-black/50 border border-white/10 space-y-1.5 font-mono text-xs">
-            <div className="flex justify-between text-text-muted">
-              <span>Total Units:</span>
-              <span className="font-bold text-text-primary">{step >= 3 ? '5' : '10'}</span>
-            </div>
-            <div className="flex justify-between text-text-muted">
-              <span>Available Units:</span>
-              <motion.span
-                key={step}
-                animate={step === 4 ? { scale: [1, 1.25, 1], color: ['#EF4444', '#ffffff', '#EF4444'] } : {}}
-                className={`font-bold ${step === 0 ? 'text-emerald-signal' : step === 1 ? 'text-cyan-primary' : step === 2 ? 'text-amber-signal' : 'text-rose-signal'}`}
-              >
-                {step === 0 ? '10' : step === 1 ? '10' : step === 2 ? '3' : '-2 (CORRUPTED)'}
-              </motion.span>
-            </div>
-            <div className="flex justify-between text-text-muted">
-              <span>Reserved Units:</span>
-              <span className="font-bold text-cyan-primary">{step >= 2 ? '7' : '0'}</span>
-            </div>
-          </div>
-
-          <div className="text-[10px] font-mono text-text-muted">
-            {step === 0 && 'Ready • Awaiting Concurrent Workflows'}
-            {step === 1 && '⚡ Concurrently Reading Stale Snapshot'}
-            {step === 2 && 'Thread A Committed • Thread B Stale'}
-            {step >= 3 && '💥 Both Committed Against Stale Value!'}
+          {/* Committed Total Indicator */}
+          <div className="mt-3 pt-3 border-t border-line text-center">
+            <span className="mono text-[11px] text-muted block mb-1">Total Allocated / Warehouse Total</span>
+            <span className={`mono text-sm font-bold ${step >= 3 ? 'text-[#ff6b6b]' : 'text-ink'}`}>
+              {step < 2 ? '0 / 10 Units' : step === 2 ? '7 / 10 Units' : '12 / 10 Units (OVER-COMMITTED)'}
+            </span>
           </div>
         </div>
 
         {/* Agent B: transfer_stock(5) */}
-        <div className="md:col-span-4 rounded-xl bg-surface-low/80 border border-white/5 p-4 relative transition-all">
+        <div className="md:col-span-4 rounded-xl bg-surface-2 border border-line p-4 relative transition-all">
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full dot-violet animate-pulse-glow" />
-              <span className="font-mono text-xs font-bold text-violet-primary">Agent Beta</span>
+              <span className="w-2 h-2 rounded-full bg-[#e5a84b] inline-block" />
+              <span className="mono text-xs font-bold text-[#e5a84b]">Agent Beta</span>
             </div>
-            <span className="font-mono text-[10px] text-text-muted">Thread #2</span>
+            <span className="mono text-[10px] text-muted">Thread #2</span>
           </div>
-          <div className="font-mono text-xs px-2.5 py-1.5 rounded-lg bg-surface-high/60 border border-border-subtle text-text-primary mb-3">
-            transfer_stock(qty: 5)
+          <div className="mono text-xs px-2.5 py-1.5 rounded-lg bg-surface border border-line text-ink mb-3 font-semibold">
+            transfer_stock(quantity: 5)
           </div>
 
-          <div className="space-y-1.5 text-[11px] font-mono">
-            <div className={`flex items-center justify-between ${step >= 1 ? 'text-violet-primary' : 'text-text-muted'}`}>
-              <span>1. Read stock</span>
-              <span>{step >= 1 ? '10 available (STALE)' : 'idle'}</span>
+          <div className="space-y-1.5 text-[11px] mono">
+            <div className={`flex items-center justify-between ${step >= 1 ? 'text-[#ff6b6b]' : 'text-muted'}`}>
+              <span>1. Read available_stock</span>
+              <span>{step >= 1 ? '10 (STALE READ!)' : 'idle'}</span>
             </div>
-            <div className={`flex items-center justify-between ${step >= 3 ? 'text-rose-signal font-bold' : 'text-text-muted'}`}>
+            <div className={`flex items-center justify-between ${step >= 3 ? 'text-[#5cc98b]' : 'text-muted'}`}>
               <span>2. Check: 10 &gt;= 5</span>
-              <span>{step >= 3 ? 'FALSE PASS ✗' : 'waiting'}</span>
+              <span>{step >= 3 ? 'PASSED (FALSE!)' : 'waiting'}</span>
             </div>
-            <div className={`flex items-center justify-between ${step >= 3 ? 'text-rose-signal' : 'text-text-muted'}`}>
-              <span>3. Commit transfer</span>
-              <span>{step >= 3 ? '+5 transferred' : 'idle'}</span>
+            <div className={`flex items-center justify-between ${step >= 3 ? 'text-[#ff6b6b]' : 'text-muted'}`}>
+              <span>3. Write: total=5, avail=-2</span>
+              <span>{step >= 3 ? 'OVERCOMMIT WRITE!' : 'waiting'}</span>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Outcome / Verification Banner */}
-      <AnimatePresence mode="wait">
-        {step === 4 ? (
+      {/* Authoritative Assertion Result Bar */}
+      <AnimatePresence>
+        {step >= 4 && (
           <motion.div
-            initial={{ opacity: 0, y: 15 }}
+            initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            className="rounded-xl border border-rose-signal/40 bg-rose-signal/10 p-5 space-y-3"
+            exit={{ opacity: 0 }}
+            className="p-4 rounded-xl bg-[#ff6b6b]/10 border border-[#ff6b6b]/30 flex flex-wrap items-center justify-between gap-4"
           >
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <AlertTriangle className="text-rose-signal" size={20} />
-                <h4 className="font-display font-bold text-sm text-rose-signal">
-                  INVARIANT VIOLATION DETECTED BY ACKFORGE VERIFIER
-                </h4>
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-full bg-[#ff6b6b]/20 border border-[#ff6b6b]/40 flex items-center justify-center text-[#ff6b6b]">
+                <AlertTriangle size={18} />
               </div>
-              <span className="font-mono text-xs px-2.5 py-1 rounded bg-black/60 border border-rose-signal/40 text-rose-signal font-bold">
-                12 UNITS ALLOCATED / 10 TOTAL
-              </span>
+              <div>
+                <div className="mono font-bold text-xs text-[#ff6b6b]">
+                  INVARIANT ASSERTION FAILED: transferred(5) + reserved(7) = 12 &gt; initial(10)
+                </div>
+                <div className="text-muted text-xs mt-0.5">
+                  Both tools passed API unit tests individually. Combined concurrently, both read stale available=10 without row-level locking.
+                </div>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs font-mono pt-1">
-              <div className="p-2.5 rounded bg-black/40 border border-white/5">
-                <span className="text-text-muted block text-[10px] uppercase">Invariant Violated</span>
-                <span className="text-rose-signal font-bold">reserved + transferred &lt;= total</span>
-              </div>
-              <div className="p-2.5 rounded bg-black/40 border border-white/5">
-                <span className="text-text-muted block text-[10px] uppercase">Reduced Counterexample</span>
-                <span className="text-cyan-primary font-bold">reserve_stock(7) ∥ transfer_stock(5)</span>
-              </div>
-              <div className="p-2.5 rounded bg-black/40 border border-white/5">
-                <span className="text-text-muted block text-[10px] uppercase">Engine Recommendation</span>
-                <span className="text-emerald-signal font-bold">Add Row-Level Lock (SELECT FOR UPDATE)</span>
-              </div>
+            <div className="mono text-xs px-3 py-1.5 rounded-lg bg-black/60 border border-line text-[#00f0ff]">
+              Reduced Counterexample: reserve(7) ∥ transfer(5)
             </div>
           </motion.div>
-        ) : step === 0 ? (
-          <div className="p-4 rounded-xl border border-white/5 bg-white/[0.02] flex items-center justify-between text-xs text-text-muted font-mono">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="text-cyan-primary" size={16} />
-              <span>Independent Verification Engine standby. Click <strong>"Simulate Concurrent Execution"</strong> to trigger real-time conflict discovery.</span>
-            </div>
-            <ArrowRight size={14} className="text-cyan-primary hidden sm:block" />
-          </div>
-        ) : null}
+        )}
       </AnimatePresence>
     </div>
   )

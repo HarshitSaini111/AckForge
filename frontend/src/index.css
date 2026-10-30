@@ -345,10 +345,21 @@ body {
 }
 
 .navlink.active {
-  color: var(--cyan);
-  background: var(--cyan-soft);
-  border-color: rgba(0, 240, 255, 0.25);
+  color: var(--ink);
+  background: var(--surface-2);
+  border-color: var(--line);
   font-weight: 600;
+}
+
+.navlink.active:after {
+  content: "";
+  background: var(--ink);
+  height: 2px;
+  position: absolute;
+  bottom: -1px;
+  left: 12px;
+  right: 12px;
+  border-radius: 2px;
 }
 
 .topbar-right {

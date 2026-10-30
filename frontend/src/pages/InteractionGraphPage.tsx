@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { 
   ReactFlow, Background, Controls, addEdge, 
   useNodesState, useEdgesState, type Connection, 
@@ -10,6 +11,7 @@ import {
   AlertTriangle, Shield, CheckCircle, Info, Database, 
   Play, RefreshCw, Layers, ArrowRight, Zap, Code
 } from 'lucide-react'
+import { useToast } from '../context/ToastContext'
 
 // Color scheme strictly following Abhed's semantic obsidian palette
 const RISK_COLORS = {
@@ -187,6 +189,8 @@ const INITIAL_EDGES = [
 ]
 
 export default function InteractionGraphPage() {
+  const navigate = useNavigate()
+  const { toast } = useToast()
   const [nodes, , onNodesChange] = useNodesState(INITIAL_NODES)
   const [edges, setEdges, onEdgesChange] = useEdgesState(INITIAL_EDGES)
   const [selectedToolId, setSelectedToolId] = useState<string>('2') // Default to reserve_stock (the conflict node)
@@ -384,18 +388,32 @@ export default function InteractionGraphPage() {
               <div className="text-xs mono space-y-1">
                 <span className="text-muted block text-[10px] uppercase">Inferred Preconditions:</span>
                 {selectedTool.preconditions.map(p => (
-                  <div key={p} className="flex items-center gap-1.5 text-text-secondary">
-                    <CheckCircle size={12} className="text-emerald-signal flex-shrink-0" />
+                  <div key={p} className="flex items-center gap-1.5 text-muted">
+                    <CheckCircle size={12} className="text-[#5cc98b] flex-shrink-0" />
                     <span>{p}</span>
                   </div>
                 ))}
+              </div>
+
+              {/* Action Buttons */}
+              <div className="pt-2 space-y-2">
+                <button
+                  onClick={() => {
+                    toast(`Selected ${selectedTool.name}() for Scenario`, 'info', 'Loading scenario builder with this tool')
+                    navigate('/scenarios')
+                  }}
+                  className="btn btn-solid w-full text-xs font-bold h-9"
+                >
+                  <Play size={13} />
+                  <span>Test {selectedTool.name}() in Sandbox</span>
+                </button>
               </div>
             </div>
           </div>
 
           <div className="pt-3 border-t border-line flex items-center justify-between text-xs mono text-muted">
             <span>Inference Source: LLM + Audit Trigger</span>
-            <span className="text-cyan-primary font-bold">Confidence: 94%</span>
+            <span className="text-[#00f0ff] font-bold">Confidence: 94%</span>
           </div>
         </div>
       </div>

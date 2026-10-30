@@ -10,6 +10,7 @@ import { useState } from 'react'
 import SmoothScroll from './components/common/SmoothScroll'
 import AmbientNodeField from './components/common/AmbientNodeField'
 import IntroSequence from './components/common/IntroSequence'
+import { ToastProvider } from './context/ToastContext'
 
 import LandingPage from './pages/LandingPage'
 import Dashboard from './pages/Dashboard'
@@ -211,9 +212,11 @@ export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <SmoothScroll>
-        <BrowserRouter>
-          <AppContent />
-        </BrowserRouter>
+        <ToastProvider>
+          <BrowserRouter>
+            <AppContent />
+          </BrowserRouter>
+        </ToastProvider>
       </SmoothScroll>
     </QueryClientProvider>
   )

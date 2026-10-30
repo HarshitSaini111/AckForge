@@ -1,204 +1,363 @@
 import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Server, CheckCircle, Loader, Plus, Trash2, Zap, Globe, Terminal } from 'lucide-react'
+import { 
+  Server, CheckCircle2, Loader, Plus, Trash2, 
+  Zap, Globe, Terminal, Code, Copy, Eye, ExternalLink, ShieldAlert
+} from 'lucide-react'
+import { useToast } from '../context/ToastContext'
 
-const DEMO_SERVERS = [
+interface MCPServer {
+  id: string
+  name: string
+  transport: 'http' | 'stdio'
+  url: string
+  status: 'connected' | 'disconnected'
+  tools: number
+}
+
+const INITIAL_SERVERS: MCPServer[] = [
   { id: '1', name: 'Inventory MCP Server', transport: 'http', url: 'http://localhost:9000', status: 'connected', tools: 6 },
-  { id: '2', name: 'DevOps Agent Server', transport: 'stdio', url: 'python -m devops_server', status: 'disconnected', tools: 0 },
+  { id: '2', name: 'DevOps CI/CD Gateway', transport: 'stdio', url: 'python3 -m sandbox.inventory_server', status: 'connected', tools: 6 },
 ]
 
 const DISCOVERED_TOOLS = [
-  { name: 'check_inventory', description: 'Check current stock levels for a product', reads: ['inventory.stock'], writes: [] },
-  { name: 'reserve_stock', description: 'Reserve stock for an order', reads: ['inventory.available'], writes: ['inventory.reservations'] },
-  { name: 'transfer_stock', description: 'Transfer stock between warehouses', reads: ['inventory.available'], writes: ['inventory.warehouse'] },
-  { name: 'cancel_reservation', description: 'Cancel an existing reservation', reads: ['inventory.reservations'], writes: ['inventory.reservations'] },
-  { name: 'fulfil_order', description: 'Fulfil an order using a reservation', reads: ['inventory.reservations'], writes: ['order.status'] },
-  { name: 'get_order_status', description: 'Get status of an order', reads: ['order.status'], writes: [] },
+  { name: 'check_inventory', description: 'Query current warehouse total, reserved, and available stock levels.', reads: ['inventory.stock', 'inventory.available'], writes: [] },
+  { name: 'reserve_stock', description: 'Place a hold on available stock for an active order reservation.', reads: ['inventory.available'], writes: ['inventory.reservations', 'inventory.available'] },
+  { name: 'transfer_stock', description: 'Transfer physical units from primary warehouse to regional branch.', reads: ['inventory.available', 'inventory.warehouse'], writes: ['inventory.available', 'inventory.total'] },
+  { name: 'cancel_reservation', description: 'Cancel an existing hold and restore available stock.', reads: ['inventory.reservations'], writes: ['inventory.reservations', 'inventory.available'] },
+  { name: 'fulfil_order', description: 'Consume held reservation and dispatch warehouse units for shipping.', reads: ['inventory.reservations', 'order.status'], writes: ['inventory.reservations', 'inventory.total', 'order.status'] },
+  { name: 'get_order_status', description: 'Retrieve shipment tracking and fulfilment status for an order.', reads: ['order.status'], writes: [] },
 ]
 
-type ConnectionStatus = 'idle' | 'connecting' | 'success' | 'error'
-
 export default function MCPConnect() {
+  const { toast } = useToast()
+  const [servers, setServers] = useState<MCPServer[]>(INITIAL_SERVERS)
   const [transport, setTransport] = useState<'stdio' | 'http'>('http')
-  const [serverName, setServerName] = useState('')
-  const [endpoint, setEndpoint] = useState('')
-  const [connStatus, setConnStatus] = useState<ConnectionStatus>('idle')
-  const [showTools, setShowTools] = useState(false)
+  const [serverName, setServerName] = useState('Inventory MCP Server')
+  const [endpoint, setEndpoint] = useState('http://localhost:9000')
+  const [connStatus, setConnStatus] = useState<'idle' | 'connecting' | 'success'>('idle')
+  const [showTools, setShowTools] = useState(true)
+  const [inspectedTool, setInspectedTool] = useState<typeof DISCOVERED_TOOLS[0] | null>(null)
+
+  const prefillServer = (type: 'inventory' | 'devops') => {
+    if (type === 'inventory') {
+      setServerName('Inventory MCP Server')
+      setTransport('http')
+      setEndpoint('http://localhost:9000')
+      toast('Loaded Inventory Server Configuration', 'info', 'HTTP transport on localhost:9000')
+    } else {
+      setServerName('DevOps Automation MCP')
+      setTransport('stdio')
+      setEndpoint('python3 -m sandbox.inventory_server')
+      toast('Loaded DevOps Server Configuration', 'info', 'Standard I/O subprocess transport')
+    }
+  }
 
   const handleConnect = async () => {
-    if (!serverName || !endpoint) return
+    const finalName = serverName.trim() || 'Inventory MCP Server'
+    const finalEndpoint = endpoint.trim() || 'http://localhost:9000'
+    setServerName(finalName)
+    setEndpoint(finalEndpoint)
+
     setConnStatus('connecting')
-    setShowTools(false)
-    await new Promise(r => setTimeout(r, 2200))
+    toast('Initiating MCP Handshake...', 'info', `Connecting to ${finalName} via ${transport}`)
+
+    await new Promise(r => setTimeout(r, 1200))
     setConnStatus('success')
     setShowTools(true)
+    toast('MCP Discovery Complete', 'success', `Discovered 6 tools and inferred state contracts`)
+
+    // Add to connected list if not already present
+    if (!servers.find(s => s.name === finalName)) {
+      setServers(prev => [
+        { id: String(Date.now()), name: finalName, transport, url: finalEndpoint, status: 'connected', tools: 6 },
+        ...prev
+      ])
+    }
+  }
+
+  const handleDeleteServer = (id: string, name: string) => {
+    setServers(prev => prev.filter(s => s.id !== id))
+    toast(`Disconnected ${name}`, 'info', 'Server session terminated')
   }
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="font-display font-bold text-2xl text-text-primary">MCP Server Connect</h1>
-        <p className="text-text-secondary text-sm mt-1">Connect your MCP server to discover tools and begin interaction testing.</p>
+    <div className="space-y-8">
+      {/* Page Header (Kavach OS style) */}
+      <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-line">
+        <div>
+          <div className="kicker">
+            <span>Server Discovery</span>
+          </div>
+          <h1 className="page-title">
+            MCP Server <em>Connection Gateway</em>
+          </h1>
+          <p className="page-sub text-xs sm:text-sm">
+            Attach stdio or HTTP Model Context Protocol servers to parse tool definitions, schemas, and mutation contracts.
+          </p>
+        </div>
+
+        {/* Quick Pre-fill Pills */}
+        <div className="flex items-center gap-2">
+          <span className="mono text-[11px] text-muted">Quick Presets:</span>
+          <button 
+            onClick={() => prefillServer('inventory')}
+            className="btn btn-ghost h-7 px-2.5 text-xs mono"
+          >
+            Inventory Simulator
+          </button>
+          <button 
+            onClick={() => prefillServer('devops')}
+            className="btn btn-ghost h-7 px-2.5 text-xs mono"
+          >
+            DevOps Canary
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Connection Form */}
-        <motion.div
-          className="lg:col-span-7 glass-card p-6"
-          initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
-        >
-          <h2 className="font-display font-semibold text-base text-text-primary mb-5 flex items-center gap-2">
-            <Zap size={16} className="text-cyan-primary" />
-            New Connection
-          </h2>
+        {/* Connection Form (7 cols) */}
+        <div className="lg:col-span-7 panel space-y-5">
+          <div className="flex items-center justify-between pb-3 border-b border-line">
+            <div className="flex items-center gap-2.5">
+              <div className="w-7 h-7 rounded-lg bg-surface-2 border border-line flex items-center justify-center text-[#00f0ff]">
+                <Zap size={14} />
+              </div>
+              <span className="mono text-xs font-bold text-ink uppercase tracking-wide">
+                Configure MCP Endpoint
+              </span>
+            </div>
+            <span className="chip chip-cyan text-[10px]">MCP 2024-11 Protocol</span>
+          </div>
 
           <div className="space-y-4">
             <div>
-              <label className="font-mono text-[10px] font-semibold text-text-muted uppercase tracking-widest block mb-1.5">Server Name</label>
-              <input className="cyber-input" placeholder="e.g. Inventory MCP Server"
-                value={serverName} onChange={e => setServerName(e.target.value)} />
+              <label className="mono text-[11px] text-muted block mb-1.5 uppercase">Server Identifier</label>
+              <input
+                className="w-full bg-surface-2 border border-line rounded-lg px-3.5 py-2 text-xs mono text-ink focus:border-line-strong outline-none"
+                placeholder="e.g. Inventory MCP Server"
+                value={serverName}
+                onChange={e => setServerName(e.target.value)}
+              />
             </div>
 
             <div>
-              <label className="font-mono text-[10px] font-semibold text-text-muted uppercase tracking-widest block mb-1.5">Transport</label>
-              <div className="flex rounded-lg border border-border-subtle overflow-hidden w-fit">
+              <label className="mono text-[11px] text-muted block mb-1.5 uppercase">Transport Protocol</label>
+              <div className="flex gap-2">
                 {(['http', 'stdio'] as const).map(t => (
-                  <button key={t} onClick={() => setTransport(t)}
-                    className={`px-5 py-2 font-mono text-xs font-semibold transition-all ${
+                  <button
+                    key={t}
+                    onClick={() => setTransport(t)}
+                    className={`btn text-xs h-8 px-4 ${
                       transport === t
-                        ? 'bg-cyan-primary/15 text-cyan-primary border-r border-border-subtle'
-                        : 'bg-surface-mid text-text-muted hover:text-text-primary border-r border-border-subtle last:border-0'
-                    }`}>
-                    {t === 'http' ? <Globe size={12} className="inline mr-1.5" /> : <Terminal size={12} className="inline mr-1.5" />}
-                    {t.toUpperCase()}
+                        ? 'btn-solid font-bold'
+                        : 'btn-ghost'
+                    }`}
+                  >
+                    {t === 'http' ? <Globe size={13} /> : <Terminal size={13} />}
+                    <span className="uppercase">{t}</span>
                   </button>
                 ))}
               </div>
             </div>
 
             <div>
-              <label className="font-mono text-[10px] font-semibold text-text-muted uppercase tracking-widest block mb-1.5">
-                {transport === 'http' ? 'Server URL' : 'Command'}
+              <label className="mono text-[11px] text-muted block mb-1.5 uppercase">
+                {transport === 'http' ? 'Server URL (SSE / JSON-RPC)' : 'Command Line Invocation'}
               </label>
-              <input className="cyber-input" 
-                placeholder={transport === 'http' ? 'http://localhost:9000' : 'python -m my_mcp_server'}
-                value={endpoint} onChange={e => setEndpoint(e.target.value)} />
+              <input
+                className="w-full bg-surface-2 border border-line rounded-lg px-3.5 py-2 text-xs mono text-ink focus:border-line-strong outline-none"
+                placeholder={transport === 'http' ? 'http://localhost:9000' : 'python3 -m my_mcp_server'}
+                value={endpoint}
+                onChange={e => setEndpoint(e.target.value)}
+              />
             </div>
 
-            <div>
-              <label className="font-mono text-[10px] font-semibold text-text-muted uppercase tracking-widest block mb-1.5">Environment</label>
-              <select className="cyber-input">
-                <option>Local Sandbox (Docker)</option>
-                <option>Staging (Authorized)</option>
-              </select>
+            <div className="pt-2">
+              <button
+                onClick={handleConnect}
+                disabled={connStatus === 'connecting'}
+                className="btn btn-solid w-full h-10 text-xs font-bold"
+              >
+                {connStatus === 'connecting' ? (
+                  <><Loader size={14} className="animate-spin text-[#00f0ff]" /> Discovering Tools &amp; Schemas...</>
+                ) : (
+                  <><Server size={14} /> Connect &amp; Discover Tools</>
+                )}
+              </button>
             </div>
-
-            <button onClick={handleConnect} disabled={connStatus === 'connecting'}
-              className="btn-primary w-full justify-center py-2.5 text-sm">
-              {connStatus === 'connecting' ? (
-                <><Loader size={14} className="animate-spin" /> Connecting...</>
-              ) : connStatus === 'success' ? (
-                <><CheckCircle size={14} /> Connected</>
-              ) : (
-                <><Server size={14} /> Connect & Discover Tools</>
-              )}
-            </button>
-
-            {/* Connection progress */}
-            <AnimatePresence>
-              {connStatus === 'connecting' && (
-                <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}
-                  className="rounded-lg border border-border-subtle bg-surface-low p-3 space-y-2">
-                  {['Establishing connection...', 'Listing MCP tools...', 'Reading schemas...'].map((step, i) => (
-                    <motion.div key={step} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: i * 0.6 }}
-                      className="flex items-center gap-2 font-mono text-xs text-text-secondary">
-                      <Loader size={10} className="text-cyan-primary animate-spin" />
-                      {step}
-                    </motion.div>
-                  ))}
-                </motion.div>
-              )}
-              {connStatus === 'success' && (
-                <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}
-                  className="flex items-center gap-2 font-mono text-xs text-emerald-signal">
-                  <CheckCircle size={13} />
-                  Successfully connected! 6 tools discovered.
-                </motion.div>
-              )}
-            </AnimatePresence>
           </div>
-        </motion.div>
+        </div>
 
-        {/* Connected Servers */}
-        <motion.div className="lg:col-span-5 space-y-4"
-          initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
-          <div className="glass-card p-5">
-            <h2 className="font-display font-semibold text-sm text-text-primary mb-4 flex items-center justify-between">
-              <span>Connected Servers</span>
-              <button className="btn-ghost py-1 px-2 text-xs"><Plus size={12} /> Add</button>
-            </h2>
-            <div className="space-y-3">
-              {DEMO_SERVERS.map(srv => (
-                <div key={srv.id} className="p-3 rounded-lg border border-border-subtle bg-surface-low hover:border-cyan-primary/30 transition-colors">
-                  <div className="flex items-center justify-between mb-1">
+        {/* Connected Servers List (5 cols) */}
+        <div className="lg:col-span-5 panel space-y-4">
+          <div className="flex items-center justify-between pb-3 border-b border-line">
+            <span className="mono text-xs font-bold text-ink uppercase tracking-wide">
+              Active Server Sessions ({servers.length})
+            </span>
+            <button 
+              onClick={() => {
+                setServerName('')
+                setEndpoint('')
+                toast('Form Reset', 'info', 'Enter details for your new MCP server')
+              }}
+              className="btn btn-ghost h-6 px-2 text-[11px] mono flex items-center gap-1"
+            >
+              <Plus size={11} />
+              <span>New</span>
+            </button>
+          </div>
+
+          <div className="space-y-2.5">
+            {servers.length === 0 ? (
+              <div className="text-center py-8 text-xs text-muted mono">
+                No active MCP connections. Use the form to connect.
+              </div>
+            ) : (
+              servers.map(srv => (
+                <div 
+                  key={srv.id} 
+                  className="p-3 rounded-lg bg-surface-2 border border-line hover:border-line-strong transition-all flex items-center justify-between group"
+                >
+                  <div className="min-w-0 pr-2">
                     <div className="flex items-center gap-2">
-                      <span className={`w-2 h-2 rounded-full ${srv.status === 'connected' ? 'dot-green animate-pulse-glow' : 'dot-gray'}`} />
-                      <span className="font-mono text-xs font-semibold text-text-primary">{srv.name}</span>
+                      <span className="live-dot" />
+                      <span className="mono text-xs font-bold text-ink truncate">{srv.name}</span>
+                      <span className="chip chip-allow text-[9px] py-0 px-1.5 uppercase">{srv.transport}</span>
                     </div>
-                    <button className="btn-ghost p-1"><Trash2 size={11} /></button>
+                    <div className="mono text-[10px] text-muted truncate mt-0.5">{srv.url}</div>
                   </div>
-                  <div className="flex items-center gap-3 mt-1.5">
-                    <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-surface-high border border-border-subtle text-text-muted uppercase">{srv.transport}</span>
-                    <span className="font-mono text-[10px] text-text-muted truncate max-w-[140px]">{srv.url}</span>
-                    {srv.tools > 0 && (
-                      <span className="font-mono text-[10px] text-cyan-primary ml-auto">{srv.tools} tools</span>
-                    )}
+
+                  <div className="flex items-center gap-2 flex-shrink-0">
+                    <span className="mono text-[10px] text-[#00f0ff]">{srv.tools} Tools</span>
+                    <button
+                      onClick={() => handleDeleteServer(srv.id, srv.name)}
+                      className="btn btn-ghost p-1.5 h-7 w-7 text-muted hover:text-[#ff6b6b] transition-colors"
+                      title="Disconnect Server"
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Discovered Tools Grid */}
+      <AnimatePresence>
+        {showTools && (
+          <div className="panel space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-line">
+              <div className="flex items-center gap-2.5">
+                <CheckCircle2 size={16} className="text-[#5cc98b]" />
+                <span className="mono text-xs font-bold text-ink uppercase tracking-wide">
+                  Discovered Tool Contracts ({DISCOVERED_TOOLS.length})
+                </span>
+              </div>
+              <span className="mono text-xs text-muted">Click any tool to inspect JSON schema</span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              {DISCOVERED_TOOLS.map((tool) => (
+                <div
+                  key={tool.name}
+                  onClick={() => setInspectedTool(tool)}
+                  className="p-3.5 rounded-xl bg-surface-2 border border-line hover:border-line-strong transition-all cursor-pointer group space-y-2.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="mono text-xs font-bold text-ink group-hover:text-[#00f0ff] transition-colors">
+                      {tool.name}()
+                    </span>
+                    <span className={`chip ${tool.writes.length > 0 ? 'chip-human' : 'chip-allow'} text-[10px]`}>
+                      {tool.writes.length > 0 ? 'MUTATING' : 'READ-ONLY'}
+                    </span>
+                  </div>
+
+                  <p className="text-xs text-muted leading-relaxed line-clamp-2">
+                    {tool.description}
+                  </p>
+
+                  <div className="flex flex-wrap gap-1 pt-1 border-t border-line">
+                    {tool.reads.map(r => (
+                      <span key={r} className="mono text-[10px] px-1.5 py-0.5 rounded bg-surface border border-line text-[#00f0ff]">
+                        R: {r}
+                      </span>
+                    ))}
+                    {tool.writes.map(w => (
+                      <span key={w} className="mono text-[10px] px-1.5 py-0.5 rounded bg-surface border border-line text-[#e5a84b]">
+                        W: {w}
+                      </span>
+                    ))}
                   </div>
                 </div>
               ))}
             </div>
           </div>
-        </motion.div>
-      </div>
+        )}
+      </AnimatePresence>
 
-      {/* Discovered Tools */}
+      {/* Tool Schema Modal */}
       <AnimatePresence>
-        {showTools && (
-          <motion.div
-            initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
-            className="glass-card overflow-hidden"
+        {inspectedTool && (
+          <div 
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
+            onClick={() => setInspectedTool(null)}
           >
-            <div className="px-5 py-4 border-b border-border-subtle flex items-center justify-between">
-              <h2 className="font-display font-semibold text-sm text-text-primary flex items-center gap-2">
-                <CheckCircle size={15} className="text-emerald-signal" />
-                Discovered Tools
-                <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-emerald-signal/10 border border-emerald-signal/30 text-emerald-signal">{DISCOVERED_TOOLS.length} TOOLS</span>
-              </h2>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-px bg-border-subtle/30">
-              {DISCOVERED_TOOLS.map((tool, i) => (
-                <motion.div key={tool.name} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: i * 0.05 }}
-                  className="p-4 bg-surface-mid hover:bg-surface-high transition-colors">
-                  <div className="flex items-start justify-between mb-2">
-                    <span className="font-mono text-xs font-semibold text-cyan-primary">{tool.name}</span>
-                    {tool.writes.length > 0
-                      ? <span className="font-mono text-[9px] px-1 py-0.5 rounded bg-amber-signal/10 border border-amber-signal/30 text-amber-signal">WRITE</span>
-                      : <span className="font-mono text-[9px] px-1 py-0.5 rounded bg-emerald-signal/10 border border-emerald-signal/30 text-emerald-signal">READ</span>
-                    }
-                  </div>
-                  <p className="text-xs text-text-muted mb-2">{tool.description}</p>
-                  <div className="flex flex-wrap gap-1">
-                    {tool.reads.map(r => (
-                      <span key={r} className="font-mono text-[9px] px-1 py-0.5 rounded bg-cobalt/10 border border-cobalt/20 text-cobalt">📖 {r}</span>
-                    ))}
-                    {tool.writes.map(w => (
-                      <span key={w} className="font-mono text-[9px] px-1 py-0.5 rounded bg-amber-signal/10 border border-amber-signal/20 text-amber-signal">✏️ {w}</span>
-                    ))}
-                  </div>
-                </motion.div>
-              ))}
-            </div>
-          </motion.div>
+            <motion.div 
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              onClick={e => e.stopPropagation()}
+              className="panel max-w-lg w-full space-y-4 border-line-strong shadow-2xl"
+            >
+              <div className="flex items-center justify-between pb-3 border-b border-line">
+                <div className="flex items-center gap-2">
+                  <Code size={16} className="text-[#00f0ff]" />
+                  <span className="mono text-sm font-bold text-ink">{inspectedTool.name} Schema</span>
+                </div>
+                <button onClick={() => setInspectedTool(null)} className="btn btn-ghost h-7 px-2 text-xs">
+                  Close
+                </button>
+              </div>
+
+              <div className="text-xs text-muted leading-relaxed">
+                {inspectedTool.description}
+              </div>
+
+              <pre className="p-3.5 rounded-lg bg-surface-2 border border-line mono text-xs text-ink overflow-x-auto">
+{JSON.stringify({
+  name: inspectedTool.name,
+  description: inspectedTool.description,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      product_id: { type: 'string', description: 'Unique SKU identifier' },
+      quantity: { type: 'integer', minimum: 1 },
+      reservation_id: { type: 'string' }
+    },
+    required: ['product_id']
+  },
+  reads: inspectedTool.reads,
+  writes: inspectedTool.writes,
+}, null, 2)}
+              </pre>
+
+              <div className="flex justify-end gap-2">
+                <button 
+                  onClick={() => {
+                    navigator.clipboard.writeText(JSON.stringify(inspectedTool, null, 2))
+                    toast('Schema Copied', 'success', 'JSON schema copied to clipboard')
+                  }}
+                  className="btn btn-solid text-xs"
+                >
+                  <Copy size={12} />
+                  <span>Copy Tool JSON</span>
+                </button>
+              </div>
+            </motion.div>
+          </div>
         )}
       </AnimatePresence>
     </div>
