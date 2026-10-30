@@ -59,7 +59,7 @@ function Navbar({ sidebarOpen, setSidebarOpen }: { sidebarOpen: boolean; setSide
               AckForge
             </span>
             <span className="mono text-xs text-muted font-normal">
-              kavach
+              v1.0
             </span>
           </div>
         </Link>

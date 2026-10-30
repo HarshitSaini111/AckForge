@@ -65,7 +65,6 @@ export default function IntroSequence() {
 
       <div className="lh-intro-word">ACKFORGE</div>
       <div className="lh-intro-rule" />
-      <div className="lh-intro-dev">कर्मव्यूह</div>
       <div className="lh-intro-cap">stateful mcp reliability platform</div>
       <div className="lh-intro-skip">click or press any key to enter</div>
     </div>
