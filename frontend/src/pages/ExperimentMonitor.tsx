@@ -1,297 +1,168 @@
-import { useState, useEffect } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
-import { 
-  CheckCircle2, XCircle, Database, ShieldCheck, 
-  AlertTriangle, RotateCcw, ArrowRight, Play, Pause, 
-  SkipForward, SkipBack, ExternalLink, Code
-} from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
+import { useMemo, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link, useSearchParams } from 'react-router-dom'
+import { AnimatePresence, motion } from 'framer-motion'
+import { ArrowRight, Play, RefreshCw, Shuffle } from 'lucide-react'
+import { api, errorMessage } from '../api/client'
+import { useWorkspace } from '../context/WorkspaceContext'
 import { useToast } from '../context/ToastContext'
+import ExperimentDrawer from '../components/console/ExperimentDrawer'
+import { Mono, NeedServer, OUTCOME, OutcomeChip, PageHeader, PATTERN_LABEL, Progress, Spinner } from '../components/console/ui'
+import type { ExperimentSummary, Outcome, Pattern } from '../types'
 
-const TOOL_EVENTS = [
-  { seq: 1, tool: 'check_inventory', status: 'success', duration: 12, request: { product_id: 'laptop' }, response: { available: 10, total: 10, reserved: 0 }, time: '00:00:00.012' },
-  { seq: 2, tool: 'reserve_stock [Thread-A]', status: 'success', duration: 24, request: { product_id: 'laptop', quantity: 7 }, response: { success: true, reserved: 7 }, time: '00:00:00.036' },
-  { seq: 3, tool: 'transfer_stock [Thread-B]', status: 'success', duration: 19, request: { product_id: 'laptop', quantity: 5 }, response: { success: true, transferred: 5 }, time: '00:00:00.038' },
-  { seq: 4, tool: 'POSTGRES INVARIANT ASSERTION', status: 'fail', duration: 5, request: {}, response: { violation: 'committed(12) > total_stock(10)', delta: '-2 units over-committed' }, time: '00:00:00.055' },
-]
-
-const EFFECT_LEDGER = [
-  { seq: 1, resource: 'inventory.available', op: 'READ', before: 10, after: 10, source: 'pg_audit' },
-  { seq: 2, resource: 'inventory.reservations', op: 'WRITE', before: 0, after: 7, source: 'pg_trigger' },
-  { seq: 3, resource: 'inventory.available', op: 'WRITE', before: 10, after: 3, source: 'pg_trigger' },
-  { seq: 4, resource: 'inventory.warehouse', op: 'WRITE', before: 10, after: 5, source: 'pg_trigger' },
-  { seq: 5, resource: 'inventory.overcommit', op: 'VIOLATION', before: 0, after: 2, source: 'invariant_engine' },
-]
-
-const INVARIANTS = [
-  { name: 'available_stock >= 0', passed: true, actual: '3 units remaining', expr: 'available >= 0' },
-  { name: 'reserved_stock <= total_stock', passed: false, actual: '7 > 5 remaining units', expr: 'reserved <= total' },
-  { name: 'transferred + reserved <= total', passed: false, actual: '12 > 10 initial stock', expr: 'transferred + reserved <= total' },
-]
+const ALL_PATTERNS: Pattern[] = ['sequential', 'reverse', 'concurrent', 'repeated', 'probe']
 
 export default function ExperimentMonitor() {
+  const { server, serverId, run, startRun } = useWorkspace()
+  const qc = useQueryClient()
   const { toast } = useToast()
-  const navigate = useNavigate()
-  const [activeStep, setActiveStep] = useState<number>(4)
-  const [isPlaying, setIsPlaying] = useState<boolean>(false)
-  const [reRunning, setReRunning] = useState<boolean>(false)
+  const [params, setParams] = useSearchParams()
+  const focus = params.get('focus')
+  const [seed, setSeed] = useState<number>(server?.scenario_seed ?? 42)
+  const [patterns, setPatterns] = useState<Pattern[]>(ALL_PATTERNS)
+  const running = run?.status === 'running' && run.server_id === serverId
 
-  useEffect(() => {
-    let interval: ReturnType<typeof setInterval>
-    if (isPlaying) {
-      interval = setInterval(() => {
-        setActiveStep(s => {
-          if (s >= TOOL_EVENTS.length) {
-            setIsPlaying(false)
-            return TOOL_EVENTS.length
-          }
-          return s + 1
-        })
-      }, 1000)
-    }
-    return () => clearInterval(interval)
-  }, [isPlaying])
+  const experiments = useQuery({
+    queryKey: ['experiments', serverId], queryFn: () => api.experiments(serverId!), enabled: !!server,
+  })
+  // latest experiment per scenario, from finished experiments plus the live run
+  const latest = useMemo(() => {
+    const m = new Map<string, ExperimentSummary>()
+    for (const e of [...(experiments.data ?? []), ...(run?.server_id === serverId ? run.experiments : [])]) m.set(e.scenario_id, e)
+    return m
+  }, [experiments.data, run, serverId])
 
-  const handleReRun = async () => {
-    setReRunning(true)
-    setIsPlaying(false)
-    setActiveStep(1)
-    toast('Restarting EXP-002...', 'info', 'Resetting sandbox database snapshot')
-
-    await new Promise(r => setTimeout(r, 600))
-    setActiveStep(2)
-    await new Promise(r => setTimeout(r, 600))
-    setActiveStep(3)
-    await new Promise(r => setTimeout(r, 600))
-    setActiveStep(4)
-    setReRunning(false)
-    toast('Execution Replayed', 'error', 'Invariant Violation Reproduced deterministically with seed=42')
+  const regenerate = useMutation({
+    mutationFn: () => api.generate(serverId!, seed, patterns),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['server', serverId] }); toast('Scenarios regenerated', 'success', `seed ${seed}`) },
+    onError: err => toast('Could not generate scenarios', 'error', errorMessage(err)),
+  })
+  const launch = async (ids?: string[]) => {
+    try { await startRun(ids) } catch (err) { toast('Run failed to start', 'error', errorMessage(err)) }
   }
 
-  const visibleEvents = TOOL_EVENTS.slice(0, activeStep)
+  const liveCounts = useMemo(() => {
+    const c: Partial<Record<Outcome, number>> = {}
+    latest.forEach(e => { c[e.outcome_class] = (c[e.outcome_class] ?? 0) + 1 })
+    return c
+  }, [latest])
+  const scenarios = server?.scenarios ?? []
+  const done = run?.experiments.length ?? 0
 
   return (
-    <div className="space-y-8">
-      {/* Page Header (Kavach OS style) */}
-      <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-line">
-        <div>
-          <div className="kicker">
-            <span>Execution Timeline</span>
-          </div>
-          <h1 className="page-title">
-            Experiment <em>Timeline Monitor</em>
-          </h1>
-          <p className="page-sub text-xs sm:text-sm">
-            Step-by-step trace inspection, PostgreSQL mutation ledger, and deterministic invariant verification for EXP-002.
-          </p>
-        </div>
+    <div>
+      <NeedServer>
+        {server && (
+          <>
+            <PageHeader
+              kicker="Step 4 · Experiments"
+              title={<>{scenarios.length} generated scenarios</>}
+              sub="Every scenario runs on a fresh server process with a fresh database. Pass/fail comes from the committed state, not from what the tools answered."
+              actions={
+                <button className="btn btn-primary" disabled={running || !scenarios.length} onClick={() => launch()}>
+                  {running ? <><Spinner size={13} /> Running…</> : <><Play size={13} /> Run all {scenarios.length}</>}
+                </button>
+              }
+            />
 
-        {/* Header Action Controls */}
-        <div className="flex items-center gap-2">
-          <button
-            onClick={handleReRun}
-            disabled={reRunning}
-            className="btn btn-solid text-xs h-8"
-          >
-            <RotateCcw size={13} className={reRunning ? 'animate-spin text-[#00f0ff]' : ''} />
-            <span>Re-run Sandbox Trace</span>
-          </button>
-          <button
-            onClick={() => navigate('/graph')}
-            className="btn btn-ghost text-xs h-8"
-          >
-            <ExternalLink size={13} />
-            <span>Open in Topology Graph</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Meta Bar */}
-      <div className="panel p-4 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-6 text-xs mono">
-          <div>
-            <span className="text-muted block text-[10px]">EXPERIMENT ID</span>
-            <span className="font-bold text-ink">EXP-002</span>
-          </div>
-          <div className="w-px h-6 bg-line hidden sm:block" />
-          <div>
-            <span className="text-muted block text-[10px]">SCENARIO</span>
-            <span className="text-ink">Concurrent Race Condition</span>
-          </div>
-          <div className="w-px h-6 bg-line hidden sm:block" />
-          <div>
-            <span className="text-muted block text-[10px]">DETERMINISTIC SEED</span>
-            <span className="text-ink">seed=42</span>
-          </div>
-          <div className="w-px h-6 bg-line hidden sm:block" />
-          <div>
-            <span className="text-muted block text-[10px]">ENVIRONMENT</span>
-            <span className="text-[#00f0ff]">Docker Sandbox (PostgreSQL 16)</span>
-          </div>
-        </div>
-
-        <span className="chip chip-block flex items-center gap-1.5">
-          <AlertTriangle size={13} />
-          <span>INVARIANT VIOLATION</span>
-        </span>
-      </div>
-
-      {/* Timeline Scrubber Controls */}
-      <div className="panel p-3.5 flex flex-wrap items-center justify-between gap-3 bg-surface-2/40">
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setActiveStep(s => Math.max(1, s - 1))}
-            disabled={activeStep <= 1 || isPlaying}
-            className="btn btn-ghost h-8 w-8 p-0"
-            title="Step Backward"
-          >
-            <SkipBack size={13} />
-          </button>
-          <button
-            onClick={() => setIsPlaying(!isPlaying)}
-            className="btn btn-solid h-8 px-3 text-xs"
-          >
-            {isPlaying ? <><Pause size={13} /> Pause</> : <><Play size={13} /> Play Step-by-Step</>}
-          </button>
-          <button
-            onClick={() => setActiveStep(s => Math.min(TOOL_EVENTS.length, s + 1))}
-            disabled={activeStep >= TOOL_EVENTS.length || isPlaying}
-            className="btn btn-ghost h-8 w-8 p-0"
-            title="Step Forward"
-          >
-            <SkipForward size={13} />
-          </button>
-        </div>
-
-        <div className="mono text-xs text-muted">
-          Showing Step <span className="text-ink font-bold">{activeStep}</span> of {TOOL_EVENTS.length}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Tool Events Timeline (7 cols) */}
-        <div className="lg:col-span-7 panel space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-line">
-            <span className="mono text-xs font-bold text-ink uppercase tracking-wide">
-              Tool Invocation Trace ({visibleEvents.length}/{TOOL_EVENTS.length})
-            </span>
-            <span className="mono text-xs text-muted">Clock Offset (ms)</span>
-          </div>
-
-          <div className="space-y-4">
-            {visibleEvents.map((ev, i) => {
-              const isFail = ev.status === 'fail'
-              return (
-                <div key={ev.seq} className="relative pl-6 pb-2">
-                  {/* Vertical hairline connector */}
-                  {i < visibleEvents.length - 1 && (
-                    <div className="absolute left-2.5 top-5 bottom-0 w-px bg-line" />
-                  )}
-
-                  <div className={`absolute left-0 top-1 w-5 h-5 rounded-full border flex items-center justify-center ${
-                    isFail 
-                      ? 'bg-[#ff6b6b]/10 border-[#ff6b6b] text-[#ff6b6b]' 
-                      : 'bg-[#5cc98b]/10 border-[#5cc98b] text-[#5cc98b]'
-                  }`}>
-                    {isFail ? <XCircle size={12} /> : <CheckCircle2 size={12} />}
+            <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]" style={{ marginBottom: 24 }}>
+              <form className="panel flex flex-col gap-3" onSubmit={e => { e.preventDefault(); regenerate.mutate() }}>
+                <div className="kpi-label">Generator</div>
+                <div className="flex items-end gap-3">
+                  <div style={{ width: 120 }}>
+                    <label className="form-label" htmlFor="seed">Seed</label>
+                    <input id="seed" className="form-input mono" type="number" min={0} value={seed}
+                           onChange={e => setSeed(Math.max(0, Number(e.target.value) || 0))} />
                   </div>
-
-                  <div className="p-3.5 rounded-xl bg-surface-2 border border-line space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="mono text-xs font-bold text-ink">{ev.tool}</span>
-                      <div className="flex items-center gap-2 mono text-[10px] text-muted">
-                        <span>{ev.time}</span>
-                        <span className="px-1.5 py-0.5 rounded bg-surface border border-line text-ink">{ev.duration}ms</span>
-                      </div>
-                    </div>
-
-                    <pre className="p-2 rounded bg-surface mono text-[11px] text-muted overflow-x-auto border border-line">
-                      {JSON.stringify(ev.response, null, 1)}
-                    </pre>
-                  </div>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSeed(Math.floor(Math.random() * 10000))}
+                          aria-label="Random seed"><Shuffle size={12} /></button>
                 </div>
-              )
-            })}
-          </div>
-        </div>
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Patterns">
+                  {ALL_PATTERNS.map(p => {
+                    const on = patterns.includes(p)
+                    return (
+                      <button key={p} type="button" aria-pressed={on}
+                              className={`btn btn-sm ${on ? 'btn-outline' : 'btn-ghost'}`}
+                              style={on ? { borderColor: 'var(--accent)', color: 'var(--accent)' } : { opacity: 0.6 }}
+                              onClick={() => setPatterns(on ? patterns.filter(x => x !== p) : [...patterns, p])}>
+                        {p}
+                      </button>
+                    )
+                  })}
+                </div>
+                <button className="btn btn-outline btn-sm" type="submit" disabled={regenerate.isPending || running || !patterns.length}
+                        style={{ width: 'fit-content' }}>
+                  {regenerate.isPending ? <Spinner size={12} /> : <RefreshCw size={12} />} Regenerate
+                </button>
+              </form>
 
-        {/* Right Lateral Panels: Effect Ledger & Invariants (5 cols) */}
-        <div className="lg:col-span-5 space-y-5">
-          {/* Effect Ledger */}
-          <div className="panel space-y-3">
-            <div className="flex items-center justify-between pb-3 border-b border-line">
-              <div className="flex items-center gap-2">
-                <Database size={14} className="text-[#00f0ff]" />
-                <span className="mono text-xs font-bold text-ink uppercase tracking-wide">
-                  Committed Effect Ledger
-                </span>
+              <div className="panel">
+                <div className="flex items-center justify-between" style={{ marginBottom: 12 }}>
+                  <div className="kpi-label">{run && run.server_id === serverId ? `Run ${run.id}` : latest.size ? 'Latest result per scenario' : 'No run yet'}</div>
+                  {running && <span className="flex items-center gap-2 mono text-muted" style={{ fontSize: 11 }}>
+                    <span className="live-dot" /> {run?.current}
+                  </span>}
+                </div>
+                <Progress value={run && run.server_id === serverId ? done : latest.size} total={run && run.server_id === serverId ? run.total : scenarios.length || 1}
+                          tone={liveCounts.invariant_violation ? 'linear-gradient(90deg, var(--peach), var(--danger))' : 'var(--grad)'} />
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3" style={{ marginTop: 16 }}>
+                  {(Object.keys(OUTCOME) as Outcome[]).map(o => (
+                    <div key={o}>
+                      <div className="kpi-label">{OUTCOME[o].label}</div>
+                      <motion.div key={liveCounts[o] ?? 0} initial={{ scale: 1.25, opacity: 0.5 }} animate={{ scale: 1, opacity: 1 }}
+                                  className="kpi-value" style={{ color: liveCounts[o] ? OUTCOME[o].color : 'var(--muted)' }}>
+                        {liveCounts[o] ?? 0}
+                      </motion.div>
+                    </div>
+                  ))}
+                </div>
+                {!running && latest.size > 0 && (
+                  <Link to="/report" className="btn btn-primary btn-sm" style={{ marginTop: 16 }}>
+                    Open reliability report <ArrowRight size={12} />
+                  </Link>
+                )}
               </div>
-              <span className="chip chip-cyan text-[10px]">Authoritative</span>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left">
+            <div className="panel scroll-x" style={{ padding: 0 }}>
+              <table className="table">
                 <thead>
-                  <tr className="border-b border-line text-[10px] mono text-muted uppercase">
-                    <th className="py-2 px-2">#</th>
-                    <th className="py-2 px-2">Resource</th>
-                    <th className="py-2 px-2">Op</th>
-                    <th className="py-2 px-2">Delta</th>
-                  </tr>
+                  <tr><th>id</th><th>scenario</th><th>pattern</th><th>steps</th><th>latest outcome</th><th>time</th><th /></tr>
                 </thead>
-                <tbody className="divide-y divide-line text-xs mono">
-                  {EFFECT_LEDGER.map(entry => (
-                    <tr key={entry.seq} className="hover:bg-surface-2 transition-colors">
-                      <td className="py-2 px-2 text-muted">{entry.seq}</td>
-                      <td className="py-2 px-2 text-ink">{entry.resource}</td>
-                      <td className="py-2 px-2">
-                        <span className={`chip ${
-                          entry.op === 'VIOLATION' ? 'chip-block' : entry.op === 'WRITE' ? 'chip-human' : 'chip-allow'
-                        } text-[9px] py-0 px-1`}>
-                          {entry.op}
-                        </span>
-                      </td>
-                      <td className="py-2 px-2 text-muted">
-                        {entry.before} → <span className={entry.after !== entry.before ? 'text-ink font-bold' : ''}>{entry.after}</span>
-                      </td>
-                    </tr>
-                  ))}
+                <tbody>
+                  <AnimatePresence initial={false}>
+                    {scenarios.map(s => {
+                      const e = latest.get(s.id)
+                      const isCurrent = running && run?.current === s.id
+                      return (
+                        <motion.tr key={s.id} layout className={e ? 'row-button' : undefined} tabIndex={e ? 0 : -1}
+                                   onClick={() => e && setParams({ focus: e.id })}
+                                   onKeyDown={ev => { if (e && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); setParams({ focus: e.id }) } }}
+                                   style={isCurrent ? { background: 'rgba(167,139,250,0.06)' } : undefined}>
+                          <td><Mono muted>{s.id}</Mono></td>
+                          <td style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>{s.name}</td>
+                          <td><span className="chip chip-neutral">{PATTERN_LABEL[s.pattern]}</span></td>
+                          <td>{s.steps.filter(x => !x.setup).length}{s.steps.some(x => x.setup) ? ' +setup' : ''}</td>
+                          <td>{isCurrent ? <span className="flex items-center gap-2 text-muted"><Spinner size={12} /> running</span>
+                              : e ? <OutcomeChip outcome={e.outcome_class} /> : <Mono muted>—</Mono>}</td>
+                          <td><Mono muted>{e ? `${Math.round(e.duration_ms)} ms` : ''}</Mono></td>
+                          <td>
+                            <button className="btn btn-ghost btn-sm" disabled={running} aria-label={`Run ${s.id}`}
+                                    onClick={ev => { ev.stopPropagation(); launch([s.id]) }}>
+                              <Play size={11} />
+                            </button>
+                          </td>
+                        </motion.tr>
+                      )
+                    })}
+                  </AnimatePresence>
                 </tbody>
               </table>
             </div>
-          </div>
-
-          {/* Invariant Assertions */}
-          <div className="panel space-y-3">
-            <div className="flex items-center justify-between pb-3 border-b border-line">
-              <div className="flex items-center gap-2">
-                <ShieldCheck size={14} className="text-[#5cc98b]" />
-                <span className="mono text-xs font-bold text-ink uppercase tracking-wide">
-                  Invariant Verification
-                </span>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              {INVARIANTS.map(inv => (
-                <div
-                  key={inv.name}
-                  onClick={() => toast(`Rule: ${inv.expr}`, inv.passed ? 'success' : 'error', inv.actual)}
-                  className="p-3 rounded-xl bg-surface-2 border border-line flex items-center justify-between cursor-pointer hover:border-line-strong transition-all"
-                >
-                  <div className="min-w-0 pr-2">
-                    <div className="mono text-xs font-bold text-ink">{inv.name}</div>
-                    <div className="mono text-[10px] text-muted truncate mt-0.5">Observed: {inv.actual}</div>
-                  </div>
-                  <span className={`chip ${inv.passed ? 'chip-allow' : 'chip-block'} text-[10px]`}>
-                    {inv.passed ? 'PASS' : 'FAIL'}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
+            <ExperimentDrawer id={focus} onClose={() => setParams({})} />
+          </>
+        )}
+      </NeedServer>
     </div>
   )
 }

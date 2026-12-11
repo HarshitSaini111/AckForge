@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560" role="img" aria-label="AckForge pipeline: discovery, contracts, graph and scenarios feed an executor that runs each schedule on a fresh MCP server and database; the verifier reads committed state and the trigger-written ledger directly and compares it with what the tools claimed.">
+  <style>
+    .t { font: 500 15px 'Geist Mono', ui-monospace, Menlo, monospace; fill: #F3F4F8; }
+    .s { font: 400 12px 'Geist Mono', ui-monospace, Menlo, monospace; fill: #868B9A; }
+    .l { font: 400 11px 'Geist Mono', ui-monospace, Menlo, monospace; fill: #868B9A; letter-spacing: .04em; }
+    .h { font: 500 12px 'Geist Mono', ui-monospace, Menlo, monospace; fill: #A78BFA; letter-spacing: .12em; }
+    .box { fill: #101219; stroke: rgba(255,255,255,.22); stroke-width: 1.2; }
+    .hot { fill: #101219; stroke: #A78BFA; stroke-width: 1.4; }
+    .bad { fill: #101219; stroke: #FB7185; stroke-width: 1.4; }
+    .ln { stroke: rgba(255,255,255,.35); stroke-width: 1.4; fill: none; }
+    .flow { stroke: #A78BFA; stroke-width: 1.6; fill: none; stroke-dasharray: 6 8; animation: dash 1.6s linear infinite; }
+    .flowr { stroke: #FB7185; stroke-width: 1.6; fill: none; stroke-dasharray: 6 8; animation: dash 1.6s linear infinite; }
+    @keyframes dash { to { stroke-dashoffset: -28; } }
+    .pulse { animation: pulse 2.4s ease-in-out infinite; }
+    @keyframes pulse { 0%,100% { opacity: .35 } 50% { opacity: 1 } }
+    @media (prefers-reduced-motion: reduce) { .flow, .flowr, .pulse { animation: none; } }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="rgba(255,255,255,.55)"/></marker>
+    <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#A78BFA"/></marker>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#FB7185"/></marker>
+  </defs>
+  <rect width="1200" height="560" rx="14" fill="#07080B"/>
+
+  <text x="40" y="44" class="h">ANALYSE  ·  ONCE PER SERVER</text>
+  <rect x="40"  y="64" width="230" height="76" rx="10" class="box"/><text x="60" y="96" class="t">1 discover</text><text x="60" y="120" class="s">MCP list_tools()</text>
+  <rect x="330" y="64" width="230" height="76" rx="10" class="box"/><text x="350" y="96" class="t">2 contracts</text><text x="350" y="120" class="s">reads / writes per tool</text>
+  <rect x="620" y="64" width="230" height="76" rx="10" class="box"/><text x="640" y="96" class="t">3 graph</text><text x="640" y="120" class="s">write/write = race risk</text>
+  <rect x="910" y="64" width="250" height="76" rx="10" class="box"/><text x="930" y="96" class="t">4 scenarios</text><text x="930" y="120" class="s">A→B  B→A  A∥B  retry</text>
+  <path d="M270 102H326" class="ln" marker-end="url(#a)"/><path d="M560 102H616" class="ln" marker-end="url(#a)"/><path d="M850 102H906" class="ln" marker-end="url(#a)"/>
+  <text x="440" y="166" class="l">LLM or heuristic · untrusted until tested</text>
+
+  <text x="40" y="214" class="h">EXECUTE  ·  ONCE PER SCENARIO, FRESH EVERY TIME</text>
+  <path d="M1035 140V196H155V250" class="ln" marker-end="url(#a)"/>
+  <rect x="40" y="254" width="230" height="96" rx="10" class="hot"/><text x="60" y="288" class="t">5 executor</text><text x="60" y="312" class="s">gather() concurrent</text><text x="60" y="332" class="s">steps over MCP</text>
+
+  <rect x="420" y="240" width="400" height="190" rx="12" fill="none" stroke="rgba(255,255,255,.18)" stroke-dasharray="4 6"/>
+  <text x="440" y="264" class="l">SANDBOX · new process + new state.db</text>
+  <rect x="440" y="280" width="170" height="70" rx="10" class="box"/><text x="458" y="310" class="t">MCP server</text><text x="458" y="332" class="s">tools under test</text>
+  <rect x="640" y="280" width="160" height="70" rx="10" class="box"/><text x="658" y="310" class="t">SQLite</text><text x="658" y="332" class="s">committed state</text>
+  <rect x="640" y="364" width="160" height="52" rx="10" class="box"/><text x="658" y="394" class="t">effect_ledger</text>
+  <path d="M610 315H636" class="ln" marker-end="url(#a)"/>
+  <path d="M720 350V360" class="ln" marker-end="url(#a)"/><text x="728" y="359" class="l">triggers</text>
+
+  <path d="M270 290H436" class="flow" marker-end="url(#ab)"/><text x="292" y="282" class="l">call_tool(args)</text>
+  <path d="M436 330H270" class="flow" marker-end="url(#ab)"/><text x="292" y="348" class="l">response = claim</text>
+
+  <text x="40" y="474" class="h">VERIFY  ·  NO LLM</text>
+  <rect x="640" y="462" width="260" height="76" rx="10" class="bad"/><text x="660" y="494" class="t">6 verifier</text><text x="660" y="518" class="s">invariants · claims vs commits</text>
+  <path d="M720 416V458" class="flowr" marker-end="url(#ar)"/><text x="728" y="444" class="l">hash-chained rows</text>
+  <path d="M800 315H860V458" class="flowr" marker-end="url(#ar)"/><text x="868" y="400" class="l">read state.db</text>
+  <path d="M155 350V500H636" class="ln" stroke-dasharray="3 5" marker-end="url(#a)"/><text x="300" y="492" class="l">claims (what the tools said)</text>
+  <rect x="960" y="462" width="200" height="76" rx="10" class="box"/><text x="980" y="494" class="t">7 report</text><text x="980" y="518" class="s">findings + fixes</text>
+  <path d="M900 500H956" class="ln" marker-end="url(#a)"/>
+  <circle cx="1140" cy="482" r="4" fill="#FB7185" class="pulse"/>
+</svg>

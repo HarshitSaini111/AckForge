@@ -1,563 +1,267 @@
-import { useState } from 'react'
-import { motion } from 'framer-motion'
+import { useState, type CSSProperties, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import { motion } from 'framer-motion'
 import {
-  Zap, Shield, Database, GitMerge, ArrowRight, CheckCircle2,
-  AlertTriangle, Server, Code2, Terminal, Layers, RefreshCw, 
-  Flame, Check, Copy, ExternalLink, Cpu, GitBranch, Lock, ShieldCheck
+  ArrowRight, ArrowUpRight, Check, Copy, Database, Eye, FileSearch, FlaskConical, GitBranch, Github, Minimize2,
+  Plug, RotateCcw, ShieldCheck, Sparkles, Wrench,
 } from 'lucide-react'
+import SmoothScroll from '../components/common/SmoothScroll'
+import { Logo } from '../components/common/Logo'
+import HeroFibers from '../components/landing/HeroFibers'
+import RaceDemo from '../components/landing/RaceDemo'
 
-import RaceSimulatorWidget from '../components/landing/RaceSimulatorWidget'
-import InteractiveLedgerSection from '../components/landing/InteractiveLedgerSection'
-import DemoDock from '../components/common/DemoDock'
+const REPO = 'https://github.com/HarshitSaini111/AckForge'
+const ease = [0.16, 1, 0.3, 1] as const
 
-const FAILURE_PATTERNS = [
-  {
-    pattern: 'A ∥ B',
-    name: 'Unsynchronized Race Condition',
-    risk: 'Critical',
-    chipClass: 'chip-block',
-    example: 'reserve_stock(7) ∥ transfer_stock(5)',
-    description: 'Two agent threads read stale stock simultaneously. Both commit, allocating 12 units against only 10 total stock in warehouse.',
-  },
-  {
-    pattern: 'A → B vs B → A',
-    name: 'Execution-Order Divergence',
-    risk: 'High',
-    chipClass: 'chip-human',
-    example: 'cancel_reservation() → fulfil_order()',
-    description: 'Reversing execution order leads to invalid states or silent aborts when dependencies are implicit.',
-  },
-  {
-    pattern: 'A → A',
-    name: 'Duplicate Side Effects',
-    risk: 'Medium',
-    chipClass: 'chip-cyan',
-    example: 'fulfil_order(id, res) retry',
-    description: 'When API response is lost, the agent retries, triggering double-decrement without idempotency protection.',
-  },
-  {
-    pattern: 'A → Fail → B',
-    name: 'Partial Execution Inconsistency',
-    risk: 'Critical',
-    chipClass: 'chip-block',
-    example: 'reserve() succeeds → fulfil() fails',
-    description: 'No saga or compensating transaction exists to release allocated stock, leaving inventory permanently locked.',
-  },
-  {
-    pattern: 'A → B → C',
-    name: 'Multi-Step Cumulative Drift',
-    risk: 'Medium',
-    chipClass: 'chip-human',
-    example: 'build → staging → rollback',
-    description: 'Subtle state mutations across multiple tools accumulate into an invariant violation unreachable via single calls.',
-  },
-  {
-    pattern: 'Agent A + Agent B',
-    name: 'Multi-Agent Resource Contention',
-    risk: 'High',
-    chipClass: 'chip-human',
-    example: 'Two agents modifying same repo/DB',
-    description: 'Uncoordinated autonomous agents overriding each other’s mutations without optimistic concurrency control.',
-  },
+function Reveal({ children, delay = 0, className, style }: { children: ReactNode; delay?: number; className?: string; style?: CSSProperties }) {
+  return (
+    <motion.div className={className} style={style} initial={{ opacity: 0, y: 24 }} whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, margin: '-80px' }} transition={{ duration: 0.8, delay, ease }}>
+      {children}
+    </motion.div>
+  )
+}
+
+function SectionHead({ kicker, title, sub }: { kicker: string; title: ReactNode; sub?: ReactNode }) {
+  return (
+    <Reveal className="flex flex-col items-center text-center" style={{ marginBottom: 48 }}>
+      <span className="eyebrow" style={{ marginBottom: 18 }}>{kicker}</span>
+      <h2 className="display-xl" style={{ maxWidth: 880 }}>{title}</h2>
+      {sub && <p className="page-sub" style={{ textAlign: 'center', maxWidth: 620, marginTop: 16, fontSize: 16 }}>{sub}</p>}
+    </Reveal>
+  )
+}
+
+const STEPS = [
+  { icon: Plug, title: 'Discover', text: 'A real MCP client lists every tool, its schema and the hints it claims.' },
+  { icon: Wrench, title: 'Infer contracts', text: 'Which shared resources each tool reads and writes, by LLM or heuristic. You can correct them.' },
+  { icon: GitBranch, title: 'Map interactions', text: 'Tools that write the same resource become race candidates on a graph.' },
+  { icon: FlaskConical, title: 'Generate schedules', text: 'A → B, B → A, A ∥ B and retries, from a seed. Same seed, same tests.' },
+  { icon: Database, title: 'Run in a fresh sandbox', text: 'New server process and database per scenario. Triggers record every committed row.' },
+  { icon: FileSearch, title: 'Verify and report', text: 'Invariants on committed state decide. Failures shrink to a minimal counterexample.' },
 ]
 
-const PIPELINE_STEPS = [
-  {
-    step: '01',
-    title: 'MCP Server Discovery',
-    desc: 'Connects to any stdio or HTTP MCP server. Automatically discovers tool definitions, JSON schemas, and parameter constraints.',
-    icon: Server,
-  },
-  {
-    step: '02',
-    title: 'Contract Inference',
-    desc: 'Infers read/write side-effects and pre/postconditions. Every inference is strictly tagged source="llm" with confidence scores.',
-    icon: Code2,
-  },
-  {
-    step: '03',
-    title: 'NetworkX Interaction Graph',
-    desc: 'Analyzes resource overlap across all tool pairs to uncover write-write conflicts, read-write hazards, and order dependencies.',
-    icon: GitBranch,
-  },
-  {
-    step: '04',
-    title: 'Scenario Generation',
-    desc: 'Generates sequential, reverse, concurrent, and fault-injected schedules backed by deterministic seed control and Hypothesis.',
-    icon: Layers,
-  },
-  {
-    step: '05',
-    title: 'Isolated Sandbox Execution',
-    desc: 'Runs schedules inside isolated Docker sandboxes. Captures committed database changes in a cryptographic Effect Ledger.',
-    icon: Database,
-  },
-  {
-    step: '06',
-    title: 'Authoritative Verification',
-    desc: 'Independent business invariants verify actual committed database state. Reduces failing sequences to minimal counterexamples.',
-    icon: Shield,
-  },
+const PRINCIPLES = [
+  { icon: Database, title: 'Committed state decides', text: 'A tool that answers success but commits nothing is flagged, not trusted.' },
+  { icon: Eye, title: 'UNKNOWN over false-safe', text: 'No access to a server’s state means UNKNOWN, never a green tick.' },
+  { icon: Sparkles, title: 'Hints are claims', text: 'readOnlyHint and idempotentHint get tested. One lies in the canary; AckForge catches it.' },
+  { icon: ShieldCheck, title: 'Evidence, not proof', text: 'Every finding links to the experiments behind it, with replayable seeds.' },
 ]
+
+const STACK = ['Model Context Protocol', 'FastAPI', 'NetworkX', 'SQLite triggers', 'asyncio', 'React 18', 'TypeScript', 'React Flow', 'TanStack Query', 'Framer Motion']
+
+function Terminal() {
+  const [copied, setCopied] = useState(false)
+  const cmd = 'make setup && make canary'
+  const lines: [string, string][] = [
+    ['$', 'make canary'],
+    ['', '⚡ Inventory (seeded bugs): 6 tools, 12 edges, 24 scenarios (seed 42)'],
+    ['✗', 'S09 concurrent  reserve_stock ∥ transfer_stock      invariant_violation'],
+    ['✗', 'S20 repeated    fulfil_order → fulfil_order (retry) invariant_violation'],
+    ['', '  → 10 failing scenarios (expected)'],
+    ['', '⚡ Inventory (reference): 6 tools, 12 edges, 24 scenarios (seed 42)'],
+    ['✓', 'S09 concurrent  reserve_stock ∥ transfer_stock      verified_safe'],
+    ['', '  → 0 failing scenarios (expected)'],
+  ]
+  return (
+    <div className="browser-frame h-full">
+      <div className="browser-bar justify-between">
+        <span className="flex gap-1.5"><i /><i /><i /></span>
+        <button className="btn btn-ghost btn-sm" style={{ height: 26 }} onClick={() => {
+          navigator.clipboard?.writeText(cmd); setCopied(true); setTimeout(() => setCopied(false), 1600)
+        }}>{copied ? <><Check size={12} /> Copied</> : <><Copy size={12} /> {cmd}</>}</button>
+      </div>
+      <pre className="mono" style={{ padding: '20px 22px', fontSize: 12.5, lineHeight: 1.9, overflowX: 'auto', background: 'var(--bg-2)', height: '100%' }}>
+        {lines.map(([m, t], i) => (
+          <motion.div key={i} initial={{ opacity: 0, x: -6 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }}
+                      transition={{ delay: 0.15 + i * 0.12, duration: 0.4 }}>
+            <span style={{ color: m === '✗' ? 'var(--danger)' : m === '✓' ? 'var(--success)' : 'var(--accent)', display: 'inline-block', width: 20 }}>{m}</span>
+            <span style={{ color: m === '$' ? 'var(--ink)' : 'var(--ink-2)' }}>{t}</span>
+          </motion.div>
+        ))}
+      </pre>
+    </div>
+  )
+}
 
 export default function LandingPage() {
-  const [copiedCmd, setCopiedCmd] = useState<string | null>(null)
-  const [selectedDomain, setSelectedDomain] = useState<'inventory' | 'devops'>('inventory')
-
-  const copyToClipboard = (cmd: string) => {
-    navigator.clipboard.writeText(cmd)
-    setCopiedCmd(cmd)
-    setTimeout(() => setCopiedCmd(null), 2000)
-  }
-
   return (
-    <div className="relative pt-6 pb-28 space-y-24">
-      {/* Floating Demo Dock (Reference: Abhed) */}
-      <DemoDock />
-
-      {/* ======================================================== */}
-      {/* 1. HERO SECTION                                          */}
-      {/* ======================================================== */}
-      <section className="relative text-center max-w-5xl mx-auto px-4 pt-10 pb-8">
-        <div className="kicker">
-          <span>Stateful MCP Interaction Testing</span>
-        </div>
-
-        {/* Main Headline */}
-        <h1 className="page-title text-4xl sm:text-6xl lg:text-7xl mb-6">
-          The Reliability Layer for <em>AI Agent Tools</em>
-        </h1>
-
-        {/* Subtitle */}
-        <p className="page-sub mx-auto text-base sm:text-lg mb-8">
-          Modern AI agents interact with external tools that mutate databases, inventory, and deployments.
-          Although individual tools pass tests in isolation, their combined execution introduces{' '}
-          <span className="text-text-primary font-semibold">race conditions, execution-order divergence, and duplicate side effects</span>.
-          AckForge discovers, reproduces, and independently verifies these failures before production.
-        </p>
-
-        {/* CTA Buttons */}
-        <div className="flex flex-wrap items-center justify-center gap-3 mb-16">
-          <Link to="/dashboard">
-            <button className="btn btn-solid text-sm px-6 h-11 font-bold">
-              <Zap size={16} className="text-cyan-primary" />
-              Launch Developer Console
-            </button>
-          </Link>
-          <a href="#simulator">
-            <button className="btn btn-ghost text-sm px-5 h-11">
-              <Flame size={15} className="text-rose-signal" />
-              Interactive Race Simulator
-            </button>
-          </a>
-          <a href="#ledger-section">
-            <button className="btn btn-ghost text-sm px-5 h-11">
-              <Database size={15} className="text-violet-primary" />
-              Inspect Effect Ledger
-            </button>
-          </a>
-        </div>
-
-        {/* Hero KPIs (High-Density Telemetry) */}
-        <div className="kpis max-w-4xl mx-auto text-left mb-16">
-          <div className="kpi">
-            <div className="kpi-label">Tested Tools</div>
-            <div className="kpi-value num">6 Tools</div>
-            <div className="kpi-note">100% schema covered</div>
+    <SmoothScroll>
+      <div style={{ position: 'relative', overflowX: 'hidden' }}>
+        <nav className="land-nav" aria-label="Main">
+          <Link to="/" aria-label="AckForge home"><Logo /></Link>
+          <div className="hidden md:flex items-center gap-1">
+            <a href="#problem" className="navlink">Problem</a>
+            <a href="#how" className="navlink">How it works</a>
+            <a href="#results" className="navlink">Results</a>
+            <a href={REPO} className="navlink" target="_blank" rel="noreferrer">GitHub</a>
           </div>
-          <div className="kpi">
-            <div className="kpi-label">False-Safe Rate</div>
-            <div className="kpi-value num text-emerald-signal">0.0%</div>
-            <div className="kpi-note">UNKNOWN beats false-safe</div>
-          </div>
-          <div className="kpi">
-            <div className="kpi-label">Reproducibility</div>
-            <div className="kpi-value num text-cyan-primary">100%</div>
-            <div className="kpi-note">Persisted seed token</div>
-          </div>
-          <div className="kpi">
-            <div className="kpi-label">Verification</div>
-            <div className="kpi-value num text-violet-primary">Postgres</div>
-            <div className="kpi-note">Authoritative DB snapshots</div>
-          </div>
-        </div>
+          <Link to="/dashboard" className="btn btn-primary btn-sm" style={{ height: 38 }}>Open console <ArrowRight size={14} /></Link>
+        </nav>
 
-        {/* Hero Interactive Sandbox Simulator */}
-        <div id="simulator" className="relative max-w-4xl mx-auto text-left">
-          <RaceSimulatorWidget />
-        </div>
-      </section>
+        {/* Hero */}
+        <header className="relative" style={{ minHeight: '100vh', paddingTop: 150, paddingBottom: 80 }}>
+          <div className="grid-bg" />
+          <div className="hero-glow" />
+          <div style={{ position: 'absolute', inset: 0, opacity: 0.9 }}><HeroFibers /></div>
+          <div className="page-container relative flex flex-col items-center text-center" style={{ zIndex: 2 }}>
+            <motion.span className="eyebrow" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, ease }}>
+              <span className="live-dot" /> Interaction testing for MCP tools
+            </motion.span>
+            <motion.h1 className="display-2xl" style={{ marginTop: 26, maxWidth: 1050, textTransform: 'uppercase' }}
+                       initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1, delay: 0.1, ease }}>
+              Find the bugs your tools <span className="gradient-text glow-text">only make together</span>
+            </motion.h1>
+            <motion.p style={{ color: 'var(--ink-2)', fontSize: 'clamp(15px, 1.6vw, 18px)', maxWidth: 640, marginTop: 26 }}
+                      initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.9, delay: 0.25, ease }}>
+              Every tool passes its own tests. AckForge runs them in every order and at the same instant on a fresh sandbox,
+              then checks what was really committed, not what the tools said.
+            </motion.p>
+            <motion.div className="flex flex-wrap justify-center gap-3" style={{ marginTop: 36 }}
+                        initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.9, delay: 0.38, ease }}>
+              <Link to="/connect" className="btn btn-primary btn-lg">Run it on a buggy server <ArrowRight size={16} /></Link>
+              <a href={REPO} target="_blank" rel="noreferrer" className="btn btn-outline btn-lg"><Github size={16} /> View on GitHub</a>
+            </motion.div>
 
-      {/* ======================================================== */}
-      {/* 2. THE CRITICAL BLINDSPOT (Isolation vs Combined)        */}
-      {/* ======================================================== */}
-      <section className="max-w-6xl mx-auto px-4">
-        <div className="text-center max-w-3xl mx-auto mb-10">
-          <div className="kicker">
-            <span>The Testing Blindspot</span>
-          </div>
-          <h2 className="font-display font-bold text-3xl sm:text-4xl text-text-primary mt-1">
-            Why Individual Tool Testing Guarantees Nothing
-          </h2>
-          <p className="page-sub mx-auto text-sm sm:text-base">
-            In standard CI/CD, every MCP tool passes unit tests. But when combined under concurrency or alternate orderings, silent state corruption occurs.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-          {/* Card 1: reserve_stock in isolation */}
-          <div className="panel relative">
-            <div className="flex items-center justify-between mb-4">
-              <span className="mono font-bold text-xs text-text-muted">ISOLATION TEST 1</span>
-              <span className="chip chip-allow">PASS</span>
-            </div>
-            <h3 className="mono font-bold text-base text-text-primary mb-1">reserve_stock(7)</h3>
-            <p className="text-xs text-text-muted mb-4">
-              Initial stock: 10. Requested: 7. Operation decrements available to 3 and creates reservation.
-            </p>
-            <div className="p-3 rounded-lg bg-surface-2 border border-line mono text-xs text-emerald-signal">
-              Final Available: 3 Units<br />
-              Business Invariant: Valid
-            </div>
-          </div>
-
-          {/* Card 2: transfer_stock in isolation */}
-          <div className="panel relative">
-            <div className="flex items-center justify-between mb-4">
-              <span className="mono font-bold text-xs text-text-muted">ISOLATION TEST 2</span>
-              <span className="chip chip-allow">PASS</span>
-            </div>
-            <h3 className="mono font-bold text-base text-text-primary mb-1">transfer_stock(5)</h3>
-            <p className="text-xs text-text-muted mb-4">
-              Initial stock: 10. Requested: 5. Operation decrements available to 5 and shifts warehouse balance.
-            </p>
-            <div className="p-3 rounded-lg bg-surface-2 border border-line mono text-xs text-emerald-signal">
-              Final Available: 5 Units<br />
-              Business Invariant: Valid
-            </div>
-          </div>
-
-          {/* Card 3: Combined concurrent execution */}
-          <div className="panel relative border-rose-signal/40 bg-rose-signal/[0.03]">
-            <div className="flex items-center justify-between mb-4">
-              <span className="mono font-bold text-xs text-rose-signal">ACKFORGE COMBINED</span>
-              <span className="chip chip-block">VIOLATION</span>
-            </div>
-            <h3 className="mono font-bold text-base text-rose-signal mb-1">reserve(7) ∥ transfer(5)</h3>
-            <p className="text-xs text-text-muted mb-4">
-              Concurrent execution: both operations read stale available=10 and commit. Overcommits 12 units!
-            </p>
-            <div className="p-3 rounded-lg bg-black/60 border border-rose-signal/30 mono text-xs text-rose-signal font-bold">
-              Final Available: -2 Units<br />
-              Committed: 12 / 10 Total!
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ======================================================== */}
-      {/* 3. INTERACTIVE EFFECT LEDGER (Reference: Abhed)          */}
-      {/* ======================================================== */}
-      <section className="max-w-6xl mx-auto px-4">
-        <InteractiveLedgerSection />
-      </section>
-
-      {/* ======================================================== */}
-      {/* 4. INTERACTION RISK TAXONOMY (The 7 Failure Modes)       */}
-      {/* ======================================================== */}
-      <section className="max-w-6xl mx-auto px-4">
-        <div className="text-center max-w-3xl mx-auto mb-10">
-          <div className="kicker">
-            <span>Failure Taxonomy</span>
-          </div>
-          <h2 className="font-display font-bold text-3xl sm:text-4xl text-text-primary mt-1">
-            The 7 Tool Interaction Risk Patterns
-          </h2>
-          <p className="page-sub mx-auto text-sm sm:text-base">
-            AckForge automatically explores execution schedules, concurrency races, and fault injections to detect these before deployment.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {FAILURE_PATTERNS.map((item) => (
-            <div key={item.name} className="panel hover:border-line-strong transition-all">
-              <div className="flex items-center justify-between mb-3">
-                <span className="mono text-xs font-bold text-cyan-primary px-2 py-0.5 rounded bg-surface-2 border border-line">
-                  {item.pattern}
-                </span>
-                <span className={`chip ${item.chipClass}`}>
-                  {item.risk}
-                </span>
-              </div>
-              <h3 className="font-display font-bold text-base text-text-primary mb-1">{item.name}</h3>
-              <p className="mono text-xs text-amber-signal/90 mb-3">{item.example}</p>
-              <p className="text-xs text-text-muted leading-relaxed">{item.description}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* ======================================================== */}
-      {/* 5. HOW IT WORKS (The 6 Autonomous Engine Pipeline)       */}
-      {/* ======================================================== */}
-      <section id="pipeline" className="max-w-6xl mx-auto px-4">
-        <div className="text-center max-w-3xl mx-auto mb-12">
-          <div className="kicker">
-            <span>Autonomous Testing Engine</span>
-          </div>
-          <h2 className="font-display font-bold text-3xl sm:text-4xl text-text-primary mt-1">
-            The 6-Step Interaction Testing Pipeline
-          </h2>
-          <p className="page-sub mx-auto text-sm sm:text-base">
-            Controlled discovery, property testing, sandboxed execution, and authoritative state verification.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {PIPELINE_STEPS.map((s) => {
-            const Icon = s.icon
-            return (
-              <div key={s.step} className="panel hover:border-line-strong transition-all">
-                <div className="flex items-center justify-between mb-4">
-                  <div className="w-10 h-10 rounded-lg bg-surface-2 border border-line flex items-center justify-center text-cyan-primary">
-                    <Icon size={18} />
-                  </div>
-                  <span className="mono text-xl font-bold text-muted-2">
-                    {s.step}
-                  </span>
+            <motion.div className="grid grid-cols-2 md:grid-cols-4 gap-3 w-full" style={{ marginTop: 'min(22vh, 200px)', maxWidth: 940 }}
+                        initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1, delay: 0.55, ease }}>
+              {[
+                ['24', 'scenarios from one seed'],
+                ['10', 'interaction bugs caught', 'var(--danger)'],
+                ['24/24', 'verified safe after the fix', 'var(--success)'],
+                ['~6 s', 'for the whole suite'],
+              ].map(([v, l, c]) => (
+                <div key={l} className="card" style={{ background: 'rgba(16,18,25,.6)', backdropFilter: 'blur(10px)', textAlign: 'left' }}>
+                  <div className="kpi-value" style={{ color: c }}>{v}</div>
+                  <div className="kpi-note" style={{ marginTop: 4 }}>{l}</div>
                 </div>
-                <h3 className="font-display font-bold text-base text-text-primary mb-2">{s.title}</h3>
-                <p className="text-xs text-text-muted leading-relaxed">{s.desc}</p>
-              </div>
-            )
-          })}
-        </div>
-      </section>
-
-      {/* ======================================================== */}
-      {/* 6. COMPARISON: AUTHORITATIVE VS HALLUCINATED EVAL        */}
-      {/* ======================================================== */}
-      <section id="invariants-section" className="max-w-5xl mx-auto px-4">
-        <div className="panel border border-line-strong">
-          <div className="text-center max-w-2xl mx-auto mb-8">
-            <div className="kicker">
-              <span>Non-Negotiable Integrity</span>
-            </div>
-            <h2 className="font-display font-bold text-2xl sm:text-3xl text-text-primary mt-1">
-              Why We Never Trust LLM-as-a-Judge for Pass/Fail
-            </h2>
-            <p className="page-sub mx-auto text-xs sm:text-sm">
-              Principle 1 of AckForge: Pass/fail is decided strictly by deterministic assertions evaluated against actual committed state.
-            </p>
+              ))}
+            </motion.div>
           </div>
+        </header>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {/* Old Way */}
-            <div className="rounded-xl p-5 bg-surface-2 border border-rose-signal/20 space-y-3">
-              <div className="flex items-center gap-2 text-rose-signal mono text-xs font-bold">
-                <AlertTriangle size={15} />
-                <span>TRADITIONAL LLM EVALUATION</span>
-              </div>
-              <ul className="space-y-2 text-xs text-text-muted mono">
-                <li className="flex items-start gap-2">
-                  <span className="text-rose-signal font-bold">✗</span>
-                  <span>Evaluates tool response text narration instead of committed database rows.</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <span className="text-rose-signal font-bold">✗</span>
-                  <span>Blind to silent database state corruption if tool returned HTTP 200.</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <span className="text-rose-signal font-bold">✗</span>
-                  <span><strong>High False-Safe Rate:</strong> Silently certifies unsafe workflows as safe.</span>
-                </li>
-              </ul>
-            </div>
-
-            {/* AckForge Way */}
-            <div className="rounded-xl p-5 bg-surface-2 border border-emerald-signal/30 space-y-3">
-              <div className="flex items-center gap-2 text-emerald-signal mono text-xs font-bold">
-                <CheckCircle2 size={15} />
-                <span>ACKFORGE AUTHORITATIVE VERIFICATION</span>
-              </div>
-              <ul className="space-y-2 text-xs text-text-muted mono">
-                <li className="flex items-start gap-2">
-                  <span className="text-emerald-signal font-bold">✓</span>
-                  <span>Evaluates deterministic mathematical invariants against committed state.</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <span className="text-emerald-signal font-bold">✓</span>
-                  <span>Independent PostgreSQL audit triggers capture actual mutation ledger.</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <span className="text-emerald-signal font-bold">✓</span>
-                  <span><strong>Target 0% False-Safe:</strong> Reports UNKNOWN rather than certifying unsafe interactions.</span>
-                </li>
-              </ul>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ======================================================== */}
-      {/* 7. REFERENCE DOMAINS SHOWCASE (Inventory & DevOps)       */}
-      {/* ======================================================== */}
-      <section className="max-w-6xl mx-auto px-4">
-        <div className="text-center max-w-3xl mx-auto mb-8">
-          <div className="kicker">
-            <span>Multi-Domain Evaluation</span>
-          </div>
-          <h2 className="font-display font-bold text-3xl sm:text-4xl text-text-primary mt-1">
-            Pluggable Across Any Stateful System
-          </h2>
-
-          <div className="flex justify-center gap-2 mt-6">
-            <button
-              onClick={() => setSelectedDomain('inventory')}
-              className={`pill ${selectedDomain === 'inventory' ? 'active' : ''}`}
-            >
-              Domain 1: Inventory Management
-            </button>
-            <button
-              onClick={() => setSelectedDomain('devops')}
-              className={`pill ${selectedDomain === 'devops' ? 'active' : ''}`}
-            >
-              Domain 2: DevOps Automation
-            </button>
+        {/* Stack marquee */}
+        <div style={{ borderTop: '1px solid var(--line)', borderBottom: '1px solid var(--line)', padding: '22px 0', overflow: 'hidden',
+                      maskImage: 'linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent)' }}>
+          <div className="marquee">
+            {[...STACK, ...STACK].map((s, i) => (
+              <span key={i} className="mono" style={{ color: 'var(--muted)', fontSize: 13, whiteSpace: 'nowrap' }}>✦ {s}</span>
+            ))}
           </div>
         </div>
 
-        <div className="panel">
-          {selectedDomain === 'inventory' ? (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-line">
-                <div>
-                  <h3 className="font-display font-bold text-base text-text-primary">Inventory Simulator (6 Tools)</h3>
-                  <p className="text-xs text-text-muted">Probes stock balances, reservations, and warehouse transfers</p>
-                </div>
-                <span className="chip chip-cyan">3 Invariants Verified</span>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-                {['check_inventory', 'reserve_stock', 'transfer_stock', 'cancel_reservation', 'fulfil_order', 'get_order_status'].map((t) => (
-                  <div key={t} className="p-2.5 rounded-lg bg-surface-2 border border-line mono text-xs text-text-secondary text-center">
-                    {t}()
+        {/* Problem */}
+        <section id="problem" className="page-container" style={{ paddingTop: 130, paddingBottom: 40 }}>
+          <SectionHead kicker="The problem"
+            title={<>Every tool passes. <span className="gradient-text">Together, they don’t.</span></>}
+            sub="An agent calls reserve_stock and transfer_stock at the same moment. Each one is correct alone. This is the real run AckForge recorded, next to the server with the fix." />
+          <Reveal><RaceDemo /></Reveal>
+        </section>
+
+        {/* How */}
+        <section id="how" className="page-container" style={{ paddingTop: 130 }}>
+          <SectionHead kicker="How it works" title={<>From an MCP URL to <span className="gradient-text">proof</span> in six steps</>}
+            sub="Nothing is hand-written per server: contracts, scenarios and arguments are all derived, and the seed makes every run repeatable." />
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {STEPS.map((s, i) => (
+              <Reveal key={s.title} delay={i * 0.06}>
+                <article className="card hover-lift h-full" style={{ padding: 26 }}>
+                  <div className="flex items-center justify-between" style={{ marginBottom: 26 }}>
+                    <span style={{ width: 42, height: 42, borderRadius: 12, display: 'grid', placeItems: 'center',
+                                   background: 'var(--accent-soft)', border: '1px solid var(--accent-border)' }}>
+                      <s.icon size={18} color="var(--accent)" />
+                    </span>
+                    <span className="mono" style={{ color: 'var(--muted-2)', fontSize: 13 }}>0{i + 1}</span>
                   </div>
-                ))}
-              </div>
-              <div className="p-3 rounded-lg bg-surface-2 border border-line mono text-xs text-text-secondary">
-                <span className="text-cyan-primary font-bold">Invariants:</span> available &gt;= 0 &nbsp;•&nbsp; reserved &lt;= total &nbsp;•&nbsp; transferred + reserved &lt;= total_initial
-              </div>
+                  <h3 className="display-md" style={{ marginBottom: 8 }}>{s.title}</h3>
+                  <p style={{ color: 'var(--muted)' }}>{s.text}</p>
+                </article>
+              </Reveal>
+            ))}
+          </div>
+          <Reveal className="grid gap-4 md:grid-cols-2" style={{ marginTop: 16 }}>
+            <div className="card flex gap-4 items-start">
+              <RotateCcw size={18} color="var(--peach)" style={{ flexShrink: 0, marginTop: 3 }} />
+              <div><div className="page-title">Replay</div><p style={{ color: 'var(--muted)', marginTop: 4 }}>
+                Re-run any experiment on a fresh sandbox and compare its outcome and the ledger’s hash chain.</p></div>
             </div>
-          ) : (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-line">
-                <div>
-                  <h3 className="font-display font-bold text-base text-text-primary">DevOps CI/CD Automation (6 Tools)</h3>
-                  <p className="text-xs text-text-muted">Probes release versions, commit hashes, test status, approvals, and rollback races</p>
-                </div>
-                <span className="chip chip-human">4 Invariants Verified</span>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-                {['create_build', 'run_tests', 'deploy_staging', 'promote_to_prod', 'rollback_release', 'get_deploy_status'].map((t) => (
-                  <div key={t} className="p-2.5 rounded-lg bg-surface-2 border border-line mono text-xs text-text-secondary text-center">
-                    {t}()
+            <div className="card flex gap-4 items-start">
+              <Minimize2 size={18} color="var(--peach)" style={{ flexShrink: 0, marginTop: 3 }} />
+              <div><div className="page-title">Reduce</div><p style={{ color: 'var(--muted)', marginTop: 4 }}>
+                Drop steps while it still fails, then serialize it. Passes serialized? Then it is a race, not a logic bug.</p></div>
+            </div>
+          </Reveal>
+        </section>
+
+        {/* Results */}
+        <section id="results" className="page-container" style={{ paddingTop: 130 }}>
+          <SectionHead kicker="Results" title={<>Same 24 scenarios. <span className="gradient-text">Two servers.</span></>}
+            sub="The canary run from the repository: seeded bugs on one side, transactions and status checks on the other." />
+          <div className="grid gap-4 lg:grid-cols-[1fr_1.15fr] items-stretch">
+            <Reveal className="flex flex-col gap-4">
+              {[
+                { name: 'Seeded-bugs server', fail: 10, tone: 'var(--danger)', note: '5 lost updates, double fulfil and cancel on retry, cancel → fulfil consuming one reservation twice' },
+                { name: 'Reference server', fail: 0, tone: 'var(--success)', note: 'All 6 invariants held in all 24 scenarios, and every annotation claim checked out' },
+              ].map(s => (
+                <div key={s.name} className="card" style={{ padding: 26 }}>
+                  <div className="flex items-baseline justify-between gap-4">
+                    <span className="page-title">{s.name}</span>
+                    <span className="kpi-value" style={{ color: s.tone, fontSize: 40 }}>{24 - s.fail}<span style={{ color: 'var(--muted-2)', fontSize: 20 }}>/24 safe</span></span>
                   </div>
-                ))}
+                  <div style={{ height: 10, borderRadius: 99, background: 'rgba(255,255,255,.05)', overflow: 'hidden', margin: '18px 0 14px', display: 'flex' }}>
+                    <motion.div initial={{ width: 0 }} whileInView={{ width: `${((24 - s.fail) / 24) * 100}%` }} viewport={{ once: true }}
+                                transition={{ duration: 1.2, ease }} style={{ background: 'var(--success)', opacity: 0.85 }} />
+                    <motion.div initial={{ width: 0 }} whileInView={{ width: `${(s.fail / 24) * 100}%` }} viewport={{ once: true }}
+                                transition={{ duration: 1.2, delay: 0.2, ease }} style={{ background: 'var(--danger)' }} />
+                  </div>
+                  <p style={{ color: 'var(--muted)', fontSize: 13.5 }}>{s.note}</p>
+                </div>
+              ))}
+            </Reveal>
+            <Reveal delay={0.1}><Terminal /></Reveal>
+          </div>
+        </section>
+
+        {/* Principles */}
+        <section className="page-container" style={{ paddingTop: 130 }}>
+          <SectionHead kicker="Principles" title="Built to be believed" />
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {PRINCIPLES.map((p, i) => (
+              <Reveal key={p.title} delay={i * 0.06}>
+                <div className="card h-full" style={{ padding: 24 }}>
+                  <p.icon size={18} color="var(--accent)" />
+                  <div className="page-title" style={{ margin: '18px 0 6px' }}>{p.title}</div>
+                  <p style={{ color: 'var(--muted)', fontSize: 13.5 }}>{p.text}</p>
+                </div>
+              </Reveal>
+            ))}
+          </div>
+        </section>
+
+        {/* CTA */}
+        <section className="page-container" style={{ paddingTop: 130, paddingBottom: 60 }}>
+          <Reveal>
+            <div className="card glow-card relative text-center" style={{ padding: 'clamp(40px, 7vw, 88px) 24px', overflow: 'hidden' }}>
+              <div className="hero-glow" />
+              <div className="grid-bg" />
+              <div className="relative flex flex-col items-center">
+                <h2 className="display-xl" style={{ maxWidth: 760 }}>Point it at your MCP server. <span className="gradient-text">See what breaks.</span></h2>
+                <p className="page-sub" style={{ textAlign: 'center', marginTop: 16, fontSize: 16 }}>
+                  Streamable HTTP or stdio. Discovery, contracts, graph and experiments work on any server.
+                </p>
+                <div className="flex flex-wrap justify-center gap-3" style={{ marginTop: 32 }}>
+                  <Link to="/connect" className="btn btn-primary btn-lg">Open the console <ArrowRight size={16} /></Link>
+                  <a href={`${REPO}#quickstart`} target="_blank" rel="noreferrer" className="btn btn-outline btn-lg">Quickstart <ArrowUpRight size={16} /></a>
+                </div>
               </div>
-              <div className="p-3 rounded-lg bg-surface-2 border border-line mono text-xs text-text-secondary">
-                <span className="text-violet-primary font-bold">Invariants:</span> production.has_passed_tests == true &nbsp;•&nbsp; approval_status == "approved" &nbsp;•&nbsp; active_deployments &lt;= 1
-              </div>
             </div>
-          )}
-        </div>
-      </section>
-
-      {/* ======================================================== */}
-      {/* 8. QUICKSTART TERMINAL                                   */}
-      {/* ======================================================== */}
-      <section className="max-w-4xl mx-auto px-4">
-        <div className="panel p-0 overflow-hidden border border-line">
-          <div className="px-5 py-3 border-b border-line bg-surface-2 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <div className="w-2.5 h-2.5 rounded-full bg-line-strong" />
-              <div className="w-2.5 h-2.5 rounded-full bg-line-strong" />
-              <div className="w-2.5 h-2.5 rounded-full bg-line-strong" />
-              <span className="mono text-xs text-text-muted ml-2">Quickstart Terminal</span>
-            </div>
-            <button
-              onClick={() => copyToClipboard('make setup && docker compose up -d')}
-              className="btn btn-ghost btn-sm text-xs"
-            >
-              {copiedCmd ? <><Check size={12} /> Copied!</> : <><Copy size={12} /> Copy All</>}
-            </button>
-          </div>
-
-          <div className="p-5 mono text-xs text-text-secondary space-y-3 bg-surface">
-            <div className="text-muted-2"># 1. Setup containers, migrations, and demo dataset</div>
-            <div className="flex items-center justify-between group">
-              <span className="text-ink">make setup</span>
-              <button onClick={() => copyToClipboard('make setup')} className="opacity-0 group-hover:opacity-100 transition-opacity">
-                <Copy size={12} className="text-muted hover:text-ink" />
-              </button>
-            </div>
-
-            <div className="text-muted-2 pt-1"># 2. Run the deterministic PoC-1 test harness</div>
-            <div className="flex items-center justify-between group">
-              <span className="text-ink">python3 poc/harness.py --scenario all</span>
-              <button onClick={() => copyToClipboard('python3 poc/harness.py --scenario all')} className="opacity-0 group-hover:opacity-100 transition-opacity">
-                <Copy size={12} className="text-muted hover:text-ink" />
-              </button>
-            </div>
-
-            <div className="text-muted-2 pt-1"># 3. Start the UI console & API</div>
-            <div className="flex items-center justify-between group">
-              <span className="text-cyan-primary">docker compose up -d</span>
-              <button onClick={() => copyToClipboard('docker compose up -d')} className="opacity-0 group-hover:opacity-100 transition-opacity">
-                <Copy size={12} className="text-muted hover:text-ink" />
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ======================================================== */}
-      {/* 9. FINAL CALL TO ACTION                                  */}
-      {/* ======================================================== */}
-      <section className="text-center max-w-4xl mx-auto px-4 py-6">
-        <div className="panel p-8 sm:p-12 border border-line-strong text-center space-y-4">
-          <h2 className="font-display font-bold text-3xl sm:text-4xl text-text-primary">
-            Ready to Verify Your MCP Agent Tools?
-          </h2>
-          <p className="page-sub mx-auto text-sm">
-            Connect any MCP server in seconds. Automatically detect race conditions, execution-order hazards, and generate minimal reproducible counterexamples.
-          </p>
-          <div className="flex flex-wrap items-center justify-center gap-3 pt-4">
-            <Link to="/dashboard">
-              <button className="btn btn-solid h-11 px-6 font-bold">
-                <Zap size={16} className="text-cyan-primary" />
-                Open Developer Console
-              </button>
-            </Link>
-            <Link to="/connect">
-              <button className="btn btn-ghost h-11 px-5">
-                <Server size={15} />
-                Connect MCP Server
-              </button>
-            </Link>
-          </div>
-        </div>
-      </section>
-
-      {/* Footer */}
-      <footer className="pt-8 border-t border-line text-center text-xs mono text-muted-2 space-y-2">
-        <div>
-          AckForge — Stateful MCP Workflow Reliability & Interaction Testing Platform
-        </div>
-        <div>
-          Obsidian High-Precision UI • Deterministic Seed Control • Authoritative State Verification
-        </div>
-      </footer>
-    </div>
+          </Reveal>
+          <footer className="flex flex-wrap items-center justify-between gap-4" style={{ marginTop: 56, paddingTop: 24, borderTop: '1px solid var(--line)', color: 'var(--muted)', fontSize: 13 }}>
+            <Logo />
+            <span>Built by <a href="https://github.com/HarshitSaini111" target="_blank" rel="noreferrer" style={{ color: 'var(--ink)' }}>Harshit Saini</a></span>
+          </footer>
+        </section>
+      </div>
+    </SmoothScroll>
   )
 }

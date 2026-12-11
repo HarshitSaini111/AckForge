@@ -1,132 +1,129 @@
-export type OutcomeClass = 'verified_safe' | 'invariant_violation' | 'ambiguous_outcome' | 'error' | 'unknown'
-export type RiskLevel = 'green' | 'yellow' | 'red' | 'grey'
-export type ContractSource = 'llm' | 'developer' | 'instrumented'
-export type ExperimentStatus = 'pending' | 'running' | 'completed' | 'failed'
-export type ScenarioType = 'sequential' | 'reverse' | 'concurrent' | 'repeated' | 'partial_failure' | 'multi_step' | 'fault_injection'
-export type Transport = 'stdio' | 'http'
+export type Outcome = 'invariant_violation' | 'ambiguous' | 'verified_safe' | 'unknown'
+export type Pattern = 'sequential' | 'reverse' | 'concurrent' | 'repeated' | 'probe'
 
-export interface Project {
-  id: string
-  name: string
-  description: string
-  created_at: string
-}
+export interface Preset { id: string; name: string; description: string }
 
-export interface MCPServer {
-  id: string
-  project_id: string
-  name: string
-  transport: Transport
-  command_or_url: string
-  status: 'connected' | 'disconnected' | 'error'
-  tools_count: number
+export interface ToolAnnotations {
+  readOnlyHint?: boolean
+  destructiveHint?: boolean
+  idempotentHint?: boolean
+  openWorldHint?: boolean
+  title?: string
 }
 
 export interface Tool {
-  id: string
-  server_id: string
   name: string
   description: string
-  input_schema: Record<string, unknown>
-  output_schema: Record<string, unknown>
+  input_schema: { properties?: Record<string, { type?: string; minimum?: number }>; required?: string[] }
+  annotations: ToolAnnotations
 }
 
-export interface ToolContract {
-  id: string
-  tool_id: string
-  tool_name: string
+export interface Contract {
   reads: string[]
   writes: string[]
+  read_only: boolean
+  idempotent: boolean
   preconditions: string[]
   postconditions: string[]
-  source: ContractSource
+  source: 'llm' | 'heuristic' | 'developer'
   confidence: number
-  review_status: 'pending' | 'approved' | 'rejected'
+  review_status: 'pending' | 'approved'
 }
 
-export interface TestScenario {
+export interface GraphEdge {
+  tool_a: string
+  tool_b: string
+  relation: 'write_write' | 'read_write' | 'read_read'
+  risk_level: 'red' | 'yellow' | 'green'
+  shared_resources: string[]
+  status: 'candidate' | 'confirmed' | 'cleared' | 'unknown'
+  experiment_ids?: string[]
+}
+
+export interface Step { tool: string; args: Record<string, unknown>; group: number; setup: boolean }
+
+export interface Scenario { id: string; name: string; pattern: Pattern; tools: string[]; seed: number; steps: Step[] }
+
+export interface Server {
   id: string
-  project_id: string
   name: string
-  scenario_type: ScenarioType
-  schedule: unknown[]
-  seed: number
-  fault_schedule: unknown[]
-  generator: string
-  created_at: string
+  preset: string | null
+  transport: 'stdio' | 'http'
+  endpoint: string
+  sandboxed: boolean
+  invariants: string[]
+  connected_at: string
+  tools: Tool[]
+  contracts: Record<string, Contract>
+  graph: { nodes: { id: string; read_only: boolean; degree: number }[]; edges: GraphEdge[] }
+  scenarios: Scenario[]
+  scenario_seed: number
 }
 
-export interface Experiment {
-  id: string
-  scenario_id: string
-  project_id: string
-  seed: number
-  status: ExperimentStatus
-  outcome_class: OutcomeClass
-  reproducibility_token: string
-  started_at: string | null
-  completed_at: string | null
-  created_at: string
+export interface ServerSummary {
+  id: string; name: string; preset: string | null; transport: string; sandboxed: boolean
+  connected_at: string; tools: number; scenarios: number
+}
+
+export interface ExperimentSummary {
+  id: string; scenario_id: string; scenario_name: string; pattern: Pattern; tools: string[]
+  outcome_class: Outcome; duration_ms: number; run_id?: string; created_at?: string
+}
+
+export interface Run {
+  id: string; server_id: string; status: 'running' | 'completed' | 'cancelled'; total: number
+  current: string | null; experiments: ExperimentSummary[]; errors: { scenario_id: string; error: string }[]
+  started_at: string; finished_at: string | null
 }
 
 export interface ToolEvent {
-  id: string
+  step: number; tool: string; args: Record<string, unknown>; group: number; setup: boolean
+  start_ms: number; end_ms: number; response: unknown; is_error: boolean; claimed_success: boolean
+}
+
+export interface LedgerRow {
+  seq: number; tbl: string; op: 'INSERT' | 'UPDATE' | 'DELETE'; row_id: string; at_ms: number
+  before: Record<string, unknown> | null; after: Record<string, unknown> | null; checksum: string; step?: number
+}
+
+export interface InvariantResult { invariant: string; passed: boolean; offenders: string[] }
+export interface ClaimFinding { kind: string; tool: string; step: number; detail: string }
+
+export interface Experiment extends ExperimentSummary {
+  server_id: string; seed: number; steps: Step[]; reproducibility_token: string
+  events: ToolEvent[]
+  state: null | {
+    products: { id: string; total: number; available: number; reserved: number }[]
+    reservations: { id: string; product_id: string; quantity: number; status: string }[]
+    orders: { id: string; reservation_id: string; quantity: number; status: string }[]
+    ledger: LedgerRow[]
+    ledger_digest: string
+  }
+  verification: { outcome_class: Outcome; invariant_results: InvariantResult[]; claim_findings: ClaimFinding[]; reason?: string }
+}
+
+export interface ReduceResult {
+  experiment_id: string; minimal_steps: Step[]; needs_concurrency: boolean
+  original_size: number; minimal_size: number; trials: { steps: string[]; fails: boolean }[]
+}
+
+export interface ReplayResult {
   experiment_id: string
-  seq: number
-  tool_name: string
-  request_payload: Record<string, unknown>
-  response_payload: Record<string, unknown>
-  called_at: string
-  duration_ms: number
-  success: boolean
-  error_msg: string | null
+  original: { outcome_class: Outcome; ledger_digest: string | null }
+  replay: { outcome_class: Outcome; ledger_digest: string | null }
+  outcome_reproduced: boolean; ledger_identical: boolean
 }
 
-export interface EffectLedgerEntry {
-  id: string
-  experiment_id: string
-  seq: number
-  resource: string
-  operation: string
-  before_state: Record<string, unknown>
-  after_state: Record<string, unknown>
-  committed_at: string
-  capture_source: 'audit_trigger' | 'instrumentation'
-  checksum: string
+export interface Finding {
+  id: string; pattern: Pattern; tools: string[]; scenario: string; severity: 'critical' | 'high' | 'medium'
+  outcome_class: Outcome; broken_invariants: string[]; claim_findings: string[]; experiment_ids: string[]
+  recommendation: { title: string; detail: string }
 }
 
-export interface Invariant {
-  id: string
-  name: string
-  expression: string
-  severity: 'low' | 'medium' | 'high' | 'critical'
-  enabled: boolean
-}
-
-export interface InvariantResult {
-  id: string
-  invariant_id: string
-  invariant_name: string
-  passed: boolean
-  actual_value: string
-  expected_expression: string
-}
-
-export interface InteractionEdge {
-  id: string
-  tool_a: Tool
-  tool_b: Tool
-  relation: 'write_write' | 'read_write' | 'order_dependency' | 'duplicate_effect' | 'unknown'
-  risk_level: RiskLevel
-  status: 'candidate' | 'confirmed' | 'refuted'
-  evidence_experiment_id: string | null
-}
-
-export interface MetricCardData {
-  label: string
-  value: string | number
-  subtitle: string
-  trend?: string
-  color: 'cyan' | 'violet' | 'rose' | 'emerald' | 'amber'
-  icon: string
+export interface Report {
+  server_id: string; server_name: string; total_experiments: number; outcomes: Partial<Record<Outcome, number>>
+  findings: Finding[]
+  order_dependent: { tools: string[]; experiment_ids: string[]; detail: string }[]
+  annotation_checks: { tool: string; hint: string; claimed: boolean; status: 'verified' | 'refuted' | 'untested' | 'unknown'; experiment_ids: string[] }[]
+  edges: GraphEdge[]
 }

@@ -1,33 +1,24 @@
-.PHONY: setup seed test canary clean frontend backend
+.PHONY: setup test canary backend frontend dev clean
+
+PY := backend/.venv/bin/python
 
 setup:
-	@echo "🔧 Setting up AckForge..."
-	docker compose up -d db
-	@sleep 3
-	cd backend && pip install -r requirements.txt --quiet
-	cd backend && alembic upgrade head
+	python3 -m venv backend/.venv
+	$(PY) -m pip install -q -r backend/requirements.txt
 	cd frontend && npm ci --silent
-	@echo "✅ Setup complete! Run 'docker compose up -d' to start."
-
-seed:
-	@echo "🌱 Seeding demo data..."
-	cd backend && python -m app.db.seed
+	@echo "✅ Setup complete. Run 'make backend' and 'make frontend' in two terminals."
 
 test:
-	@echo "🧪 Running tests..."
-	cd backend && pytest -q
+	cd backend && .venv/bin/python -m pytest -q
 
 canary:
-	@echo "🐦 Running canary suite..."
-	cd backend && python -m poc.harness --scenario all
+	$(PY) poc/harness.py --preset all
+
+backend:
+	cd backend && .venv/bin/uvicorn app.main:app --reload --port 8000
 
 frontend:
 	cd frontend && npm run dev
 
-backend:
-	cd backend && uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-
 clean:
-	docker compose down -v
-	find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true
-	find . -name "*.pyc" -delete 2>/dev/null || true
+	find . -type d -name __pycache__ -not -path "*/node_modules/*" -exec rm -rf {} + 2>/dev/null || true

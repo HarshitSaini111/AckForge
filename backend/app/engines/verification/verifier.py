@@ -1,51 +1,63 @@
 """
-Verification Engine - Invariant evaluation and outcome classification
+Verification Engine: decides pass/fail from committed state only. No LLM involved.
+
+Outcome classes:
+  invariant_violation  a business invariant fails on the committed state
+  ambiguous            what tools claimed disagrees with what was committed
+  verified_safe        invariants hold and claims match commits
+  unknown              AckForge cannot see the server's state (not sandboxed) or has no invariants
 """
-from typing import Dict, Any, List
+from typing import Any, Dict, List, Optional
 
-BUSINESS_INVARIANTS = [
-    {
-        "name": "available_stock >= 0",
-        "expr": "available >= 0",
-        "check": lambda s: s.get("available", 0) >= 0
-    },
-    {
-        "name": "reserved_stock <= total_stock",
-        "expr": "reserved <= total",
-        "check": lambda s: s.get("reserved", 0) <= s.get("total", 0)
-    },
-    {
-        "name": "transferred + reserved <= total_initial",
-        "expr": "transferred + reserved <= total_initial",
-        "check": lambda s: s.get("reserved", 0) + (10 - s.get("total", 10)) <= 10
-    }
-]
 
-def verify_experiment(final_state: Dict[str, Any], initial_state: Dict[str, Any] = None) -> Dict[str, Any]:
-    """
-    Evaluates deterministic invariants against committed database state.
-    Returns:
-    - outcome_class: 'verified_safe' | 'invariant_violation' | 'ambiguous_outcome'
-    - invariant_results: pass/fail list
-    """
-    results: List[Dict[str, Any]] = []
-    has_violations = False
+def attribute_ledger(events: List[Dict[str, Any]], ledger: List[Dict[str, Any]]) -> Dict[int, int]:
+    """Counts committed rows per call. A row belongs to a call when exactly one call's time window holds it;
+    rows written while calls overlap are left unattributed rather than guessed."""
+    counts = {ev["step"]: 0 for ev in events}
+    for row in ledger:
+        owners = [ev for ev in events if ev["start"] <= row["at"] <= ev["end"]] or \
+                 [ev for ev in events if ev["start"] - 0.002 <= row["at"] <= ev["end"] + 0.002]  # ms clock rounding
+        if len(owners) == 1:
+            counts[owners[0]["step"]] += 1
+            row["step"] = owners[0]["step"]
+    return counts
 
-    for inv in BUSINESS_INVARIANTS:
-        passed = inv["check"](final_state)
-        actual = f"available={final_state.get('available')}, reserved={final_state.get('reserved')}, total={final_state.get('total')}"
-        if not passed:
-            has_violations = True
-        results.append({
-            "invariant_name": inv["name"],
-            "expected_expression": inv["expr"],
-            "actual_value": actual,
-            "passed": passed
-        })
 
-    outcome_class = "invariant_violation" if has_violations else "verified_safe"
+def check_claims(events: List[Dict[str, Any]], ledger: List[Dict[str, Any]], read_only: Dict[str, bool]) -> List[Dict[str, Any]]:
+    findings = []
+    counts = attribute_ledger(events, ledger)
+    for ev in events:
+        if ev["setup"]:
+            continue
+        overlapping = [o for o in events if o is not ev and o["start"] < ev["end"] and ev["start"] < o["end"]]
+        n = counts[ev["step"]]
+        if read_only.get(ev["tool"]) and n and not overlapping:
+            findings.append({"kind": "read_only_claim_broken", "tool": ev["tool"], "step": ev["step"],
+                             "detail": f"{ev['tool']} is declared read-only but {n} rows were written during the call"})
+        if not ev["claimed_success"] and n and not overlapping:
+            findings.append({"kind": "failed_call_left_effects", "tool": ev["tool"], "step": ev["step"],
+                             "detail": f"{ev['tool']} reported failure but {n} rows were committed (partial effect)"})
+        near = any(ev["start"] - 0.002 <= row["at"] <= ev["end"] + 0.002 for row in ledger)
+        if ev["claimed_success"] and not read_only.get(ev["tool"]) and not near and not overlapping:
+            findings.append({"kind": "claimed_effect_missing", "tool": ev["tool"], "step": ev["step"],
+                             "detail": f"{ev['tool']} reported success but no committed change was found"})
+    return findings
 
-    return {
-        "outcome_class": outcome_class,
-        "invariant_results": results
-    }
+
+def verify(state: Optional[Dict[str, Any]], events: List[Dict[str, Any]], invariants: List[Dict[str, Any]],
+           read_only: Dict[str, bool]) -> Dict[str, Any]:
+    if state is None or not invariants:
+        return {"outcome_class": "unknown", "invariant_results": [], "claim_findings": [],
+                "reason": "AckForge has no access to this server's committed state, so it reports UNKNOWN instead of safe."}
+    results = []
+    for inv in invariants:
+        offenders = inv["check"](state)
+        results.append({"invariant": inv["name"], "passed": not offenders, "offenders": offenders})
+    claims = check_claims(events, state["ledger"], read_only)
+    if any(not r["passed"] for r in results):
+        outcome = "invariant_violation"
+    elif claims:
+        outcome = "ambiguous"
+    else:
+        outcome = "verified_safe"
+    return {"outcome_class": outcome, "invariant_results": results, "claim_findings": claims}
